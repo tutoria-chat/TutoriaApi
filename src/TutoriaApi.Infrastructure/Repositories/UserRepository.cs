@@ -110,11 +110,12 @@ public class UserRepository : IUserRepository
         // Search filter
         if (!string.IsNullOrWhiteSpace(search))
         {
+            var pattern = SearchPattern.Contains(search);
             query = query.Where(u =>
-                u.Username.Contains(search) ||
-                u.FirstName.Contains(search) ||
-                u.LastName.Contains(search) ||
-                u.Email.Contains(search));
+                EF.Functions.ILike(u.Username, pattern) ||
+                EF.Functions.ILike(u.FirstName, pattern) ||
+                EF.Functions.ILike(u.LastName, pattern) ||
+                EF.Functions.ILike(u.Email, pattern));
         }
 
         var total = await query.CountAsync();
@@ -243,11 +244,12 @@ public class UserRepository : IUserRepository
 
         if (!string.IsNullOrWhiteSpace(search))
         {
+            var pattern = SearchPattern.Contains(search);
             query = query.Where(u =>
-                u.Username.Contains(search) ||
-                u.FirstName.Contains(search) ||
-                u.LastName.Contains(search) ||
-                u.Email.Contains(search));
+                EF.Functions.ILike(u.Username, pattern) ||
+                EF.Functions.ILike(u.FirstName, pattern) ||
+                EF.Functions.ILike(u.LastName, pattern) ||
+                EF.Functions.ILike(u.Email, pattern));
         }
 
         var total = await query.CountAsync();
@@ -280,11 +282,12 @@ public class UserRepository : IUserRepository
 
         if (!string.IsNullOrWhiteSpace(search))
         {
+            var pattern = SearchPattern.Contains(search);
             query = query.Where(u =>
-                u.Username.Contains(search) ||
-                u.FirstName.Contains(search) ||
-                u.LastName.Contains(search) ||
-                u.Email.Contains(search));
+                EF.Functions.ILike(u.Username, pattern) ||
+                EF.Functions.ILike(u.FirstName, pattern) ||
+                EF.Functions.ILike(u.LastName, pattern) ||
+                EF.Functions.ILike(u.Email, pattern));
         }
 
         var total = await query.CountAsync();

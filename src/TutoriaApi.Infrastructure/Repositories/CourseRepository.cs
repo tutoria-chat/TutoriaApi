@@ -50,7 +50,8 @@ public class CourseRepository : Repository<Course>, ICourseRepository
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            query = query.Where(c => c.Name.Contains(search) || c.Code.Contains(search));
+            var pattern = SearchPattern.Contains(search);
+            query = query.Where(c => EF.Functions.ILike(c.Name, pattern) || EF.Functions.ILike(c.Code, pattern));
         }
 
         var total = await query.CountAsync();

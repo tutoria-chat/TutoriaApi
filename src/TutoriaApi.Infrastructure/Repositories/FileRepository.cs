@@ -48,7 +48,8 @@ public class FileRepository : Repository<FileEntity>, IFileRepository
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            query = query.Where(f => f.FileName.Contains(search));
+            var pattern = SearchPattern.Contains(search);
+            query = query.Where(f => EF.Functions.ILike(f.FileName, pattern));
         }
 
         var total = await query.CountAsync();

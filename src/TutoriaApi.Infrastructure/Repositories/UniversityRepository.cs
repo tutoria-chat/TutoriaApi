@@ -59,7 +59,8 @@ public class UniversityRepository : Repository<University>, IUniversityRepositor
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            query = query.Where(u => u.Name.Contains(search) || u.Code.Contains(search));
+            var pattern = SearchPattern.Contains(search);
+            query = query.Where(u => EF.Functions.ILike(u.Name, pattern) || EF.Functions.ILike(u.Code, pattern));
         }
 
         var total = await query.CountAsync();

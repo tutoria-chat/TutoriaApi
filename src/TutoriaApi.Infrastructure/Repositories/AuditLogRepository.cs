@@ -56,9 +56,10 @@ public class AuditLogRepository : Repository<AuditLog>, IAuditLogRepository
 
         if (!string.IsNullOrWhiteSpace(search))
         {
+            var pattern = SearchPattern.Contains(search);
             query = query.Where(a =>
-                a.Username.Contains(search) ||
-                a.EntityName != null && a.EntityName.Contains(search));
+                EF.Functions.ILike(a.Username, pattern) ||
+                a.EntityName != null && EF.Functions.ILike(a.EntityName, pattern));
         }
 
         var total = await query.CountAsync();

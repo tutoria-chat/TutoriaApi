@@ -87,7 +87,8 @@ public class ModuleRepository : Repository<Module>, IModuleRepository
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            query = query.Where(m => m.Name.Contains(search) || m.Code.Contains(search));
+            var pattern = SearchPattern.Contains(search);
+            query = query.Where(m => EF.Functions.ILike(m.Name, pattern) || EF.Functions.ILike(m.Code, pattern));
         }
 
         var total = await query.CountAsync();
