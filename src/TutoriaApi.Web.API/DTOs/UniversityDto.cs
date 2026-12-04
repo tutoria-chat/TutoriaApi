@@ -31,6 +31,7 @@ public class UniversityDto
     public bool IsEnterprise { get; set; }
     public bool HasAssignments { get; set; }
     public bool HasAIQuizzes { get; set; }
+    public bool HasTutorChat { get; set; } = true;
     public int? MaxCourses { get; set; }
     public int? MaxModules { get; set; }
     public int? MaxStudents { get; set; }
@@ -176,6 +177,8 @@ public class UniversityUpdateRequest
     public bool? IsEnterprise { get; set; }
     public bool? HasAssignments { get; set; }
     public bool? HasAIQuizzes { get; set; }
+    /// <summary>Tutor chat contracted; false = grading-only (Moodle correction + integrity).</summary>
+    public bool? HasTutorChat { get; set; }
     public int? MaxCourses { get; set; }
     public int? MaxModules { get; set; }
     public int? MaxStudents { get; set; }
@@ -234,6 +237,7 @@ public class UniversityWithCoursesDto
     public bool IsEnterprise { get; set; }
     public bool HasAssignments { get; set; }
     public bool HasAIQuizzes { get; set; }
+    public bool HasTutorChat { get; set; } = true;
     public string InstitutionType { get; set; } = "university";
     public string GradingMode { get; set; } = "feedback";
     public int? MaxCourses { get; set; }

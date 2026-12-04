@@ -31,6 +31,13 @@ public class University : BaseEntity
     public bool IsEnterprise { get; set; }
     public bool HasAssignments { get; set; }
     public bool HasAIQuizzes { get; set; }
+    /// <summary>Tutor chat (widget) contracted. Off for a grading-only (Moodle correction +
+    /// integrity) customer: the widget refuses sessions and chat for the institution.</summary>
+    public bool HasTutorChat { get; set; } = true;
+    /// <summary>AI grading: re-analyses allowed per quiz in a rolling 24 hours (never unlimited, min 1).</summary>
+    public int GradingDailyReanalysisLimit { get; set; } = 3;
+    /// <summary>AI grading: re-analyses allowed per quiz in total; Tutoria staff can grant paid extras.</summary>
+    public int GradingTotalReanalysisLimit { get; set; } = 10;
     public int? CreatedByUserId { get; set; }
     public int? MaxCourses { get; set; }
     public int? MaxModules { get; set; }

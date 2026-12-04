@@ -14,6 +14,7 @@ public class GradingJobService : IGradingJobService
     private readonly IBlobStorageService _blobStorageService;
     private readonly ISqsMessagingService _sqsMessagingService;
     private readonly ILogger<GradingJobService> _logger;
+    private readonly IGradingLimitService? _limits;
 
     private const long MaxFileSizeBytes = 10 * 1024 * 1024; // 10 MB
 
@@ -23,8 +24,10 @@ public class GradingJobService : IGradingJobService
         IUniversityRepository universityRepository,
         IBlobStorageService blobStorageService,
         ISqsMessagingService sqsMessagingService,
-        ILogger<GradingJobService> logger)
+        ILogger<GradingJobService> logger,
+        IGradingLimitService? limits = null)
     {
+        _limits = limits;
         _gradingJobRepository = gradingJobRepository;
         _courseRepository = courseRepository;
         _universityRepository = universityRepository;
@@ -200,6 +203,18 @@ public class GradingJobService : IGradingJobService
         if (jsonStream.Length > MaxFileSizeBytes)
             throw new InvalidOperationException("Submissions JSON exceeds the 10 MB limit");
 
+        // Re-analysis limits: re-sending answers already analysed for this quiz counts
+        // against the institution's daily/total limits (throws GradingLimitExceededException).
+        GradingRunCheck? check = null;
+        if (_limits != null)
+        {
+            var start = jsonStream.Position;
+            using var copy = new MemoryStream();
+            await jsonStream.CopyToAsync(copy);
+            jsonStream.Position = start;
+            check = await _limits.CheckAsync(university, course.Id, externalCourseId, copy.ToArray());
+        }
+
         var job = new GradingJob
         {
             CourseId = course.Id,
@@ -213,6 +228,10 @@ public class GradingJobService : IGradingJobService
             // Score mode only for a corporate institution calling with its own key —
             // never via the legacy shared key (see GradingModes.Effective).
             GradingMode = GradingModes.Effective(university, institutionKey),
+            ExternalQuizId = check?.ExternalQuizId,
+            CountsTowardLimit = check?.IsReanalysis ?? false,
+            NewAnswers = check?.NewAnswers ?? 0,
+            RepeatedAnswers = check?.RepeatedAnswers ?? 0,
         };
 
         var created = await _gradingJobRepository.AddAsync(job);
@@ -233,6 +252,8 @@ public class GradingJobService : IGradingJobService
 
         created.InputS3Key = s3Key;
         await _gradingJobRepository.UpdateAsync(created);
+        if (_limits != null && check != null)
+            await _limits.RecordAsync(course.Id, check);
 
         var sent = await _sqsMessagingService.SendGradingJobAsync(created.Id, course.Id);
         if (!sent)

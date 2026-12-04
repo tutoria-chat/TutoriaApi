@@ -17,17 +17,59 @@ public class ExternalGradingController : ControllerBase
     private readonly IGradingJobService _gradingService;
     private readonly IGradingModeService _gradingModeService;
     private readonly ILogger<ExternalGradingController> _logger;
+    private readonly IGradingLimitService? _limits;
 
     private const long MaxBodyBytes = 10 * 1024 * 1024; // 10 MB
 
     public ExternalGradingController(
         IGradingJobService gradingService,
         IGradingModeService gradingModeService,
-        ILogger<ExternalGradingController> logger)
+        ILogger<ExternalGradingController> logger,
+        IGradingLimitService? limits = null)
     {
         _gradingService = gradingService;
         _gradingModeService = gradingModeService;
         _logger = logger;
+        _limits = limits;
+    }
+
+    /// <summary>
+    /// Re-analysis usage of one quiz, so the plugin can warn before a repeat:
+    /// re-analyses in the last 24 hours and in total, the limits, and the last run.
+    /// </summary>
+    [HttpGet("{universityId:int}/{externalCourseId:int}/usage")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult> GetUsage(int universityId, int externalCourseId, [FromQuery] int quizcmid)
+    {
+        if (quizcmid <= 0)
+            return BadRequest(new { message = "quizcmid is required" });
+        if (_limits == null)
+            return StatusCode(503, new { message = "Grading limits are not available" });
+        try
+        {
+            var u = await _limits.GetQuizUsageAsync(universityId, externalCourseId, quizcmid);
+            return Ok(new
+            {
+                runs = u.Runs,
+                reanalysesToday = u.ReanalysesToday,
+                reanalysesTotal = u.ReanalysesTotal,
+                dailyLimit = u.DailyLimit,
+                totalLimit = u.TotalLimit,
+                extraGranted = u.ExtraGranted,
+                analysedAnswers = u.AnalysedAnswers,
+                lastRunAt = u.LastRunAt,
+                nextDailySlotAt = u.NextDailySlotAt,
+            });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "External grading usage failed (university {U}, externalCourse {C})", universityId, externalCourseId);
+            return StatusCode(500, new { message = "An error occurred while reading the grading usage" });
+        }
     }
 
     /// <summary>True when the caller authenticated with the institution's own key
@@ -110,6 +152,10 @@ public class ExternalGradingController : ControllerBase
         catch (UnauthorizedAccessException ex)
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
+        }
+        catch (GradingLimitExceededException ex)
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { message = ex.Message, code = "reanalysis_limit" });
         }
         catch (InvalidOperationException ex)
         {

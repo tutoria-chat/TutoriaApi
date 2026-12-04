@@ -847,6 +847,18 @@ students who sign up and log in themselves:
   `GET api/external/grading/{universityId}/config`. The worker re-checks the university before scoring and writes
   `ModelUsed`/`PromptVersion`. Deploy this API migration before the worker and the plugin.
 
+### AI grading re-analysis limits + grading-only module
+- `GradingLimitService` fingerprints every answer of an external grading payload (SHA-256 of attempt id, slot,
+  answer text → `GradingAnswerFingerprints`, unique per course+quiz). A job that re-sends any known answer is a
+  re-analysis (`GradingJob.CountsTowardLimit`); first analyses and new-answers-only jobs are free.
+- Per quiz: `University.GradingDailyReanalysisLimit` (rolling 24 h, default 3) and `GradingTotalReanalysisLimit`
+  (default 10) + paid `GradingExtraAllowances` for that quiz. Never unlimited (min 1, DB check). Over a limit →
+  `GradingLimitExceededException` → HTTP 429 `{message, code: "reanalysis_limit"}` (PT-BR message shown in Moodle).
+- Staff only: `api/universities/{id}/grading-limits` (GET overview, PUT limits, POST/DELETE extras, audit-logged).
+  Plugin reads `GET api/external/grading/{universityId}/{courseId}/usage?quizcmid=`.
+- `University.HasTutorChat` (default true): false = grading-only customer; tutoria-api refuses the widget
+  (`tutor_not_contracted`). Deploy this migration before tutoria-api.
+
 ### Unified Users Table Strategy
 **Decision:** Use ONLY the `Users` table for all user types (student, professor, super_admin)
 

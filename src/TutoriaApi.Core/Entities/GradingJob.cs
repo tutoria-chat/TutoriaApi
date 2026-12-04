@@ -46,6 +46,14 @@ public class GradingJob : BaseEntity
     public string? ModelUsed { get; set; }
     public string? PromptVersion { get; set; }
 
+    /// <summary>LMS quiz (Moodle course module id) the job analyses, when known.</summary>
+    public int? ExternalQuizId { get; set; }
+    /// <summary>True when the job re-sent answers already analysed for this quiz (a re-analysis,
+    /// counted against the institution's limits). First analyses and new answers only are free.</summary>
+    public bool CountsTowardLimit { get; set; }
+    public int NewAnswers { get; set; }
+    public int RepeatedAnswers { get; set; }
+
     // Navigation properties
     public Course Course { get; set; } = null!;
     public User? CreatedBy { get; set; }

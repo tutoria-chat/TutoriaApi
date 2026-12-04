@@ -156,6 +156,7 @@ public class UniversityService : IUniversityService
         existing.IsEnterprise = university.IsEnterprise;
         existing.HasAssignments = university.HasAssignments;
         existing.HasAIQuizzes = university.HasAIQuizzes;
+        existing.HasTutorChat = university.HasTutorChat;
         existing.MaxCourses = university.MaxCourses;
         existing.MaxModules = university.MaxModules;
         existing.MaxStudents = university.MaxStudents;
@@ -173,6 +174,7 @@ public class UniversityService : IUniversityService
             "SetHasAssignmentsAsync university {Id}: value={Value}, rows affected={Rows}",
             id, university.HasAssignments, rows);
         await _universityRepository.SetHasAIQuizzesAsync(id, university.HasAIQuizzes);
+        await _universityRepository.SetHasTutorChatAsync(id, university.HasTutorChat);
 
         // Audit log: Only log if there were actual changes
         if (changes.Any())

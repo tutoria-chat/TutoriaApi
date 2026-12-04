@@ -104,6 +104,8 @@ public class TutoriaDbContext : DbContext
     public DbSet<AssignmentContextFile> AssignmentContextFiles { get; set; }
     public DbSet<AssignmentSubmission> AssignmentSubmissions { get; set; }
     public DbSet<GradingJob> GradingJobs { get; set; }
+    public DbSet<GradingAnswerFingerprint> GradingAnswerFingerprints { get; set; }
+    public DbSet<GradingExtraAllowance> GradingExtraAllowances { get; set; }
     public DbSet<CourseEvent> CourseEvents { get; set; }
     public DbSet<CourseEventReminderLog> CourseEventReminderLogs { get; set; }
     public DbSet<CourseLifecycleNotification> CourseLifecycleNotifications { get; set; }
@@ -161,6 +163,11 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.IsEnterprise).HasColumnName("IsEnterprise");
             entity.Property(e => e.HasAssignments).HasColumnName("HasAssignments");
             entity.Property(e => e.HasAIQuizzes).HasColumnName("HasAIQuizzes");
+            entity.Property(e => e.HasTutorChat).HasColumnName("HasTutorChat").HasDefaultValue(true);
+            entity.Property(e => e.GradingDailyReanalysisLimit).HasColumnName("GradingDailyReanalysisLimit").HasDefaultValue(3);
+            entity.Property(e => e.GradingTotalReanalysisLimit).HasColumnName("GradingTotalReanalysisLimit").HasDefaultValue(10);
+            entity.HasCheckConstraint("CK_Universities_GradingReanalysisLimits",
+                "\"GradingDailyReanalysisLimit\" >= 1 AND \"GradingTotalReanalysisLimit\" >= 1");
             entity.Property(e => e.CreatedByUserId).HasColumnName("CreatedByUserId");
             entity.Property(e => e.MaxCourses).HasColumnName("MaxCourses");
             entity.Property(e => e.MaxModules).HasColumnName("MaxModules");
@@ -1438,6 +1445,27 @@ public class TutoriaDbContext : DbContext
         });
 
         // GradingJob configuration
+        modelBuilder.Entity<GradingAnswerFingerprint>(entity =>
+        {
+            entity.ToTable("GradingAnswerFingerprints");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Hash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(e => new { e.CourseId, e.ExternalQuizId, e.Hash }).IsUnique();
+            entity.HasOne<Course>().WithMany().HasForeignKey(e => e.CourseId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<GradingExtraAllowance>(entity =>
+        {
+            entity.ToTable("GradingExtraAllowances");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.PriceBRL).HasPrecision(12, 2);
+            entity.Property(e => e.Note).HasMaxLength(500);
+            entity.HasIndex(e => new { e.UniversityId, e.ExternalCourseId, e.ExternalQuizId });
+            entity.HasOne<University>().WithMany().HasForeignKey(e => e.UniversityId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasCheckConstraint("CK_GradingExtraAllowances_Positive",
+                "\"ExtraReanalyses\" >= 1 AND \"PriceBRL\" >= 0");
+        });
+
         modelBuilder.Entity<GradingJob>(entity =>
         {
             entity.ToTable("GradingJobs");
@@ -1459,6 +1487,11 @@ public class TutoriaDbContext : DbContext
                 .IsRequired().HasDefaultValue("feedback");
             entity.Property(e => e.ModelUsed).HasColumnName("ModelUsed").HasMaxLength(200);
             entity.Property(e => e.PromptVersion).HasColumnName("PromptVersion").HasMaxLength(50);
+            entity.Property(e => e.ExternalQuizId).HasColumnName("ExternalQuizId");
+            entity.Property(e => e.CountsTowardLimit).HasColumnName("CountsTowardLimit").HasDefaultValue(false);
+            entity.Property(e => e.NewAnswers).HasColumnName("NewAnswers").HasDefaultValue(0);
+            entity.Property(e => e.RepeatedAnswers).HasColumnName("RepeatedAnswers").HasDefaultValue(0);
+            entity.HasIndex(e => new { e.CourseId, e.ExternalQuizId, e.CreatedAt });
 
             entity.HasCheckConstraint("CK_GradingJobs_GradingMode",
                 "\"GradingMode\" IN ('feedback', 'score')");

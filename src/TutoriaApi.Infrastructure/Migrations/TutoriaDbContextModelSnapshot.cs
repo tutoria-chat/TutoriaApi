@@ -1752,6 +1752,83 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.ToTable("FlashcardReviews", (string)null);
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.GradingAnswerFingerprint", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("CourseId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ExternalQuizId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseId", "ExternalQuizId", "Hash")
+                        .IsUnique();
+
+                    b.ToTable("GradingAnswerFingerprints", (string)null);
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.GradingExtraAllowance", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ExternalCourseId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ExternalQuizId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ExtraReanalyses")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GrantedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("PriceBRL")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int>("UniversityId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UniversityId", "ExternalCourseId", "ExternalQuizId");
+
+                    b.ToTable("GradingExtraAllowances", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_GradingExtraAllowances_Positive", "\"ExtraReanalyses\" >= 1 AND \"PriceBRL\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.GradingJob", b =>
                 {
                     b.Property<int>("Id")
@@ -1760,6 +1837,12 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnName("Id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("CountsTowardLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("CountsTowardLimit");
 
                     b.Property<int>("CourseId")
                         .HasColumnType("integer")
@@ -1776,6 +1859,10 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Property<string>("ErrorMessage")
                         .HasColumnType("text")
                         .HasColumnName("ErrorMessage");
+
+                    b.Property<int?>("ExternalQuizId")
+                        .HasColumnType("integer")
+                        .HasColumnName("ExternalQuizId");
 
                     b.Property<string>("GradingCriteria")
                         .HasColumnType("text");
@@ -1798,6 +1885,12 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("ModelUsed");
 
+                    b.Property<int>("NewAnswers")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("NewAnswers");
+
                     b.Property<string>("OriginalFilename")
                         .HasColumnType("text");
 
@@ -1815,6 +1908,12 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("PromptVersion");
+
+                    b.Property<int>("RepeatedAnswers")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("RepeatedAnswers");
 
                     b.Property<string>("ResultS3Key")
                         .HasMaxLength(500)
@@ -1851,6 +1950,8 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.HasIndex("Status");
 
                     b.HasIndex("CourseId", "CreatedAt");
+
+                    b.HasIndex("CourseId", "ExternalQuizId", "CreatedAt");
 
                     b.ToTable("GradingJobs", null, t =>
                         {
@@ -4055,6 +4156,12 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("Description");
 
+                    b.Property<int>("GradingDailyReanalysisLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(3)
+                        .HasColumnName("GradingDailyReanalysisLimit");
+
                     b.Property<string>("GradingMode")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -4076,6 +4183,12 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("GradingModeContractRef");
 
+                    b.Property<int>("GradingTotalReanalysisLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(10)
+                        .HasColumnName("GradingTotalReanalysisLimit");
+
                     b.Property<bool>("HasAIQuizzes")
                         .HasColumnType("boolean")
                         .HasColumnName("HasAIQuizzes");
@@ -4083,6 +4196,12 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Property<bool>("HasAssignments")
                         .HasColumnType("boolean")
                         .HasColumnName("HasAssignments");
+
+                    b.Property<bool>("HasTutorChat")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("HasTutorChat");
 
                     b.Property<string>("InstitutionType")
                         .IsRequired()
@@ -4168,6 +4287,8 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.ToTable("Universities", null, t =>
                         {
                             t.HasCheckConstraint("CK_Universities_GradingMode", "\"GradingMode\" = 'feedback' OR (\"GradingMode\" = 'score' AND \"InstitutionType\" = 'corporate')");
+
+                            t.HasCheckConstraint("CK_Universities_GradingReanalysisLimits", "\"GradingDailyReanalysisLimit\" >= 1 AND \"GradingTotalReanalysisLimit\" >= 1");
 
                             t.HasCheckConstraint("CK_Universities_InstitutionType", "\"InstitutionType\" IN ('university', 'corporate')");
                         });
@@ -4947,6 +5068,24 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Flashcard");
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.GradingAnswerFingerprint", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.Course", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.GradingExtraAllowance", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.University", null)
+                        .WithMany()
+                        .HasForeignKey("UniversityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TutoriaApi.Core.Entities.GradingJob", b =>
