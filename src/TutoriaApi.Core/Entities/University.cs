@@ -34,6 +34,9 @@ public class University : BaseEntity
     /// <summary>Tutor chat (widget) contracted. Off for a grading-only (Moodle correction +
     /// integrity) customer: the widget refuses sessions and chat for the institution.</summary>
     public bool HasTutorChat { get; set; } = true;
+    /// <summary>Tutor messages per student per Brasília day (institutional students; the student
+    /// app uses its plans). Enforced by tutoria-api with StudentDailyUsage.</summary>
+    public int DailyChatMessageLimit { get; set; } = 75;
     /// <summary>AI grading: re-analyses allowed per quiz in a rolling 24 hours (never unlimited, min 1).</summary>
     public int GradingDailyReanalysisLimit { get; set; } = 3;
     /// <summary>AI grading: re-analyses allowed per quiz in total; Tutoria staff can grant paid extras.</summary>

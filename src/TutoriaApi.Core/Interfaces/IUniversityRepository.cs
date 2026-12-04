@@ -23,7 +23,7 @@ public interface IUniversityRepository : IRepository<University>
 
     /// <summary>Direct SQL update for HasAIQuizzes — bypasses EF Core change tracking.</summary>
     Task<int> SetHasAIQuizzesAsync(int id, bool hasAIQuizzes);
-    Task<int> SetHasTutorChatAsync(int id, bool hasTutorChat);
+    Task<int> SetHasTutorChatAsync(int id, bool hasTutorChat, int dailyChatMessageLimit);
 
     /// <summary>Direct SQL update of the grading-mode fields (one statement, so the
     /// DB check constraint sees type and mode together).</summary>

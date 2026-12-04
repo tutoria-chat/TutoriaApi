@@ -32,6 +32,7 @@ public class UniversityDto
     public bool HasAssignments { get; set; }
     public bool HasAIQuizzes { get; set; }
     public bool HasTutorChat { get; set; } = true;
+    public int DailyChatMessageLimit { get; set; } = 75;
     public int? MaxCourses { get; set; }
     public int? MaxModules { get; set; }
     public int? MaxStudents { get; set; }
@@ -179,6 +180,9 @@ public class UniversityUpdateRequest
     public bool? HasAIQuizzes { get; set; }
     /// <summary>Tutor chat contracted; false = grading-only (Moodle correction + integrity).</summary>
     public bool? HasTutorChat { get; set; }
+    /// <summary>Tutor messages per student per day (1–1000).</summary>
+    [Range(1, 1000, ErrorMessage = "Daily message limit must be between 1 and 1000")]
+    public int? DailyChatMessageLimit { get; set; }
     public int? MaxCourses { get; set; }
     public int? MaxModules { get; set; }
     public int? MaxStudents { get; set; }
@@ -238,6 +242,7 @@ public class UniversityWithCoursesDto
     public bool HasAssignments { get; set; }
     public bool HasAIQuizzes { get; set; }
     public bool HasTutorChat { get; set; } = true;
+    public int DailyChatMessageLimit { get; set; } = 75;
     public string InstitutionType { get; set; } = "university";
     public string GradingMode { get; set; } = "feedback";
     public int? MaxCourses { get; set; }

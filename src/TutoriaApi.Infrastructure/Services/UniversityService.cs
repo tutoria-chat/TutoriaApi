@@ -157,6 +157,7 @@ public class UniversityService : IUniversityService
         existing.HasAssignments = university.HasAssignments;
         existing.HasAIQuizzes = university.HasAIQuizzes;
         existing.HasTutorChat = university.HasTutorChat;
+        existing.DailyChatMessageLimit = Math.Clamp(university.DailyChatMessageLimit, 1, 1000);
         existing.MaxCourses = university.MaxCourses;
         existing.MaxModules = university.MaxModules;
         existing.MaxStudents = university.MaxStudents;
@@ -174,7 +175,7 @@ public class UniversityService : IUniversityService
             "SetHasAssignmentsAsync university {Id}: value={Value}, rows affected={Rows}",
             id, university.HasAssignments, rows);
         await _universityRepository.SetHasAIQuizzesAsync(id, university.HasAIQuizzes);
-        await _universityRepository.SetHasTutorChatAsync(id, university.HasTutorChat);
+        await _universityRepository.SetHasTutorChatAsync(id, university.HasTutorChat, existing.DailyChatMessageLimit);
 
         // Audit log: Only log if there were actual changes
         if (changes.Any())

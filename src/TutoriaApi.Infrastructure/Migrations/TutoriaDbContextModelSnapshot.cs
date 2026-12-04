@@ -4152,6 +4152,12 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("CreatedByUserId");
 
+                    b.Property<int>("DailyChatMessageLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(75)
+                        .HasColumnName("DailyChatMessageLimit");
+
                     b.Property<string>("Description")
                         .HasColumnType("text")
                         .HasColumnName("Description");
@@ -4286,6 +4292,8 @@ namespace TutoriaApi.Infrastructure.Migrations
 
                     b.ToTable("Universities", null, t =>
                         {
+                            t.HasCheckConstraint("CK_Universities_DailyChatMessageLimit", "\"DailyChatMessageLimit\" BETWEEN 1 AND 1000");
+
                             t.HasCheckConstraint("CK_Universities_GradingMode", "\"GradingMode\" = 'feedback' OR (\"GradingMode\" = 'score' AND \"InstitutionType\" = 'corporate')");
 
                             t.HasCheckConstraint("CK_Universities_GradingReanalysisLimits", "\"GradingDailyReanalysisLimit\" >= 1 AND \"GradingTotalReanalysisLimit\" >= 1");

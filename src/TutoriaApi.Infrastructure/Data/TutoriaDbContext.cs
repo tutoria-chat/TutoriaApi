@@ -164,6 +164,9 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.HasAssignments).HasColumnName("HasAssignments");
             entity.Property(e => e.HasAIQuizzes).HasColumnName("HasAIQuizzes");
             entity.Property(e => e.HasTutorChat).HasColumnName("HasTutorChat").HasDefaultValue(true);
+            entity.Property(e => e.DailyChatMessageLimit).HasColumnName("DailyChatMessageLimit").HasDefaultValue(75);
+            entity.HasCheckConstraint("CK_Universities_DailyChatMessageLimit",
+                "\"DailyChatMessageLimit\" BETWEEN 1 AND 1000");
             entity.Property(e => e.GradingDailyReanalysisLimit).HasColumnName("GradingDailyReanalysisLimit").HasDefaultValue(3);
             entity.Property(e => e.GradingTotalReanalysisLimit).HasColumnName("GradingTotalReanalysisLimit").HasDefaultValue(10);
             entity.HasCheckConstraint("CK_Universities_GradingReanalysisLimits",
