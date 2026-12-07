@@ -37,6 +37,8 @@ public class University : BaseEntity
     /// <summary>Tutor messages per student per Brasília day (institutional students; the student
     /// app uses its plans). Enforced by tutoria-api with StudentDailyUsage.</summary>
     public int DailyChatMessageLimit { get; set; } = 75;
+    /// <summary>Provas module (graded exams in the widget) contracted. Off by default; super admin only.</summary>
+    public bool HasExams { get; set; }
     /// <summary>AI grading: re-analyses allowed per quiz in a rolling 24 hours (never unlimited, min 1).</summary>
     public int GradingDailyReanalysisLimit { get; set; } = 3;
     /// <summary>AI grading: re-analyses allowed per quiz in total; Tutoria staff can grant paid extras.</summary>

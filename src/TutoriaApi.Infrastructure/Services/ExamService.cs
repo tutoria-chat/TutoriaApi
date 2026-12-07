@@ -1,0 +1,495 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using TutoriaApi.Core.Constants;
+using TutoriaApi.Core.Entities;
+using TutoriaApi.Core.Interfaces;
+using TutoriaApi.Core.Utilities;
+
+namespace TutoriaApi.Infrastructure.Services;
+
+/// <summary>
+/// Provas (graded exams), professor side: exams, questions, the practice-bank warning, the
+/// professor's results view and per-student PINs. Students are served by tutoria-api.
+/// Access = same as assignments (super admin; university staff within their university) and the
+/// institution must have the Provas module (University.HasExams).
+/// </summary>
+public class ExamService : IExamService
+{
+    private readonly IExamRepository _exams;
+    private readonly ICourseRepository _courses;
+    private readonly IEmailService _email;
+    private readonly IAuditLogService _audit;
+    private readonly ILogger<ExamService> _logger;
+
+    public ExamService(IExamRepository exams, ICourseRepository courses, IEmailService email,
+        IAuditLogService audit, ILogger<ExamService> logger)
+    {
+        _exams = exams;
+        _courses = courses;
+        _email = email;
+        _audit = audit;
+        _logger = logger;
+    }
+
+    // ---------------- exams ----------------
+
+    public async Task<List<ExamListEntry>> ListAsync(int courseId, User currentUser)
+    {
+        await EnsureCourseAsync(courseId, currentUser);
+        var exams = await _exams.GetByCourseAsync(courseId);
+        var counts = await _exams.GetAttemptCountsAsync(exams.Select(e => e.Id).ToList());
+        var now = DateTime.UtcNow;
+        return exams.Select(e =>
+        {
+            var c = counts.GetValueOrDefault(e.Id);
+            return new ExamListEntry(e, c.Attempts, c.Submitted, ExamRules.Status(e, now));
+        }).ToList();
+    }
+
+    public async Task<ExamDetailResult?> GetAsync(int id, User currentUser)
+    {
+        var exam = await _exams.GetDetailAsync(id);
+        if (exam == null) return null;
+        EnsureAccess(exam.Course, currentUser);
+        return await DetailAsync(exam);
+    }
+
+    public async Task<ExamDetailResult> CreateAsync(int courseId, ExamSettingsInput input, User currentUser)
+    {
+        var course = await EnsureCourseAsync(courseId, currentUser);
+        var exam = new Exam
+        {
+            CourseId = courseId,
+            Title = "",
+            CreatedByUserId = currentUser.UserId,
+        };
+        ApplySettings(exam, course, input, hasOpenQuestions: false, locked: false);
+        await _exams.AddAsync(exam);
+        await LogAsync(currentUser, course.UniversityId, "Create", exam);
+        var created = await _exams.GetDetailAsync(exam.Id) ?? exam;
+        return await DetailAsync(created);
+    }
+
+    public async Task<ExamDetailResult> UpdateAsync(int id, ExamSettingsInput input, User currentUser)
+    {
+        var exam = await LoadAsync(id, currentUser);
+        var locked = await _exams.HasAttemptsAsync(id);
+        ApplySettings(exam, exam.Course, input, HasOpen(exam), locked);
+        if (exam.IsVisible) ValidatePublishable(exam);
+        await _exams.UpdateAsync(exam);
+        await LogAsync(currentUser, exam.Course.UniversityId, "Update", exam);
+        return await DetailAsync(exam);
+    }
+
+    public async Task DeleteAsync(int id, User currentUser)
+    {
+        var exam = await LoadAsync(id, currentUser);
+        exam.DeletedAt = DateTime.UtcNow;
+        exam.IsVisible = false;
+        exam.IsOpen = false;
+        await _exams.UpdateAsync(exam);
+        await LogAsync(currentUser, exam.Course.UniversityId, "Delete", exam);
+    }
+
+    public async Task<ExamDetailResult> SetVisibilityAsync(int id, bool isVisible, User currentUser)
+    {
+        var exam = await LoadAsync(id, currentUser);
+        if (isVisible) ValidatePublishable(exam);
+        var old = exam.IsVisible;
+        exam.IsVisible = isVisible;
+        await _exams.UpdateAsync(exam);
+        await LogAsync(currentUser, exam.Course.UniversityId, "Update", exam,
+            new() { ["IsVisible"] = (old, isVisible) });
+        return await DetailAsync(exam);
+    }
+
+    public async Task<ExamDetailResult> SetOpenAsync(int id, bool isOpen, User currentUser)
+    {
+        var exam = await LoadAsync(id, currentUser);
+        if (exam.AvailabilityMode != ExamRules.ModeManual)
+            throw new ArgumentException("Abrir e fechar à mão só vale para provas no modo manual.");
+        if (isOpen && exam.Questions.Count == 0)
+            throw new ArgumentException("Adicione ao menos uma questão antes de abrir a prova.");
+        var old = exam.IsOpen;
+        exam.IsOpen = isOpen;
+        await _exams.UpdateAsync(exam);
+        await LogAsync(currentUser, exam.Course.UniversityId, "Update", exam,
+            new() { ["IsOpen"] = (old, isOpen) });
+        return await DetailAsync(exam);
+    }
+
+    // ---------------- questions ----------------
+
+    public async Task<ExamQuestion> AddQuestionAsync(int examId, ExamQuestionInput input, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        await EnsureUnlockedAsync(examId);
+        var question = new ExamQuestion { ExamId = examId, Type = "", Text = "" };
+        ApplyQuestion(question, input);
+        EnsureAttemptsStillValid(exam, question);
+        question.BankMatchQuizId = await CheckBankAsync(exam.CourseId, question.Text, input.AcknowledgeBankMatch);
+        question.Position = exam.Questions.Count == 0 ? 1 : exam.Questions.Max(q => q.Position) + 1;
+        return await _exams.AddQuestionAsync(question);
+    }
+
+    public async Task<ExamQuestion> UpdateQuestionAsync(int examId, int questionId, ExamQuestionInput input, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        await EnsureUnlockedAsync(examId);
+        var question = exam.Questions.FirstOrDefault(q => q.Id == questionId)
+            ?? throw new KeyNotFoundException("Questão não encontrada");
+        var oldText = question.Text;
+        ApplyQuestion(question, input);
+        EnsureAttemptsStillValid(exam, question);
+        // Only a changed statement is checked again: an unchanged one was already accepted.
+        if (ExamRules.Normalize(oldText) != ExamRules.Normalize(question.Text))
+            question.BankMatchQuizId = await CheckBankAsync(exam.CourseId, question.Text, input.AcknowledgeBankMatch);
+        question.UpdatedAt = DateTime.UtcNow;
+        await _exams.SaveChangesAsync();
+        return question;
+    }
+
+    public async Task DeleteQuestionAsync(int examId, int questionId, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        await EnsureUnlockedAsync(examId);
+        var question = exam.Questions.FirstOrDefault(q => q.Id == questionId)
+            ?? throw new KeyNotFoundException("Questão não encontrada");
+        await _exams.RemoveQuestionAsync(question);
+        exam.Questions.Remove(question);
+        var pos = 1;
+        foreach (var q in exam.Questions.OrderBy(q => q.Position)) q.Position = pos++;
+        if (exam.Questions.Count == 0) { exam.IsVisible = false; exam.IsOpen = false; }
+        await _exams.SaveChangesAsync();
+    }
+
+    public async Task<List<ExamQuestion>> ReorderQuestionsAsync(int examId, List<int> questionIds, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        await EnsureUnlockedAsync(examId);
+        var current = exam.Questions.Select(q => q.Id).OrderBy(i => i).ToList();
+        if (questionIds.Count != current.Count || !questionIds.OrderBy(i => i).SequenceEqual(current))
+            throw new ArgumentException("A nova ordem precisa ter todas as questões da prova, uma vez cada.");
+        for (var i = 0; i < questionIds.Count; i++)
+            exam.Questions.First(q => q.Id == questionIds[i]).Position = i + 1;
+        await _exams.SaveChangesAsync();
+        return exam.Questions.OrderBy(q => q.Position).ToList();
+    }
+
+    public async Task<List<ExamQuestion>> ImportFromBankAsync(int examId, List<int> quizIds, decimal? points,
+        bool acknowledgeBankMatch, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        await EnsureUnlockedAsync(examId);
+        if (quizIds.Count == 0) throw new ArgumentException("Escolha ao menos uma questão do banco.");
+        if (quizIds.Count > 100) throw new ArgumentException("Importe no máximo 100 questões por vez.");
+        var bank = (await _exams.GetBankQuizzesAsync(exam.CourseId)).ToDictionary(b => b.Id);
+        var picked = quizIds.Distinct().Select(id => bank.GetValueOrDefault(id)
+            ?? throw new KeyNotFoundException($"Questão {id} não está no banco desta disciplina")).ToList();
+        if (!acknowledgeBankMatch)
+            throw new ExamBankMatchException(picked[0].Id, picked[0].QuestionText);
+        var p = points ?? 1m;
+        if (p <= 0 || p > 1000) throw new ArgumentException("A pontuação deve ser maior que zero.");
+
+        var next = exam.Questions.Count == 0 ? 1 : exam.Questions.Max(q => q.Position) + 1;
+        var created = new List<ExamQuestion>();
+        foreach (var b in picked)
+        {
+            var options = new List<string> { b.OptionA, b.OptionB, b.OptionC, b.OptionD };
+            if (!string.IsNullOrWhiteSpace(b.OptionE)) options.Add(b.OptionE!);
+            var correct = char.ToUpperInvariant((b.CorrectAnswer ?? "A").Trim().FirstOrDefault('A')) - 'A';
+            if (correct < 0 || correct >= options.Count) correct = 0;
+            created.Add(new ExamQuestion
+            {
+                ExamId = examId,
+                Position = next++,
+                Type = ExamRules.TypeMultipleChoice,
+                Text = b.QuestionText,
+                Points = p,
+                OptionsJson = JsonSerializer.Serialize(options),
+                CorrectOptionIndex = correct,
+                SourceQuizId = b.Id,
+                BankMatchQuizId = b.Id,
+            });
+        }
+        await _exams.AddQuestionsAsync(created);
+        return created;
+    }
+
+    // ---------------- results ----------------
+
+    public async Task<List<ExamAttemptRow>> GetAttemptsAsync(int examId, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        var attempts = await _exams.GetAttemptsWithStudentAsync(examId);
+        var events = await _exams.GetIntegrityEventsAsync(attempts.Select(a => a.Id).ToList());
+        var byAttempt = events.GroupBy(e => e.AttemptId).ToDictionary(g => g.Key, g => g.ToList());
+        var matriculas = await _exams.GetMatriculasAsync(exam.Course.UniversityId,
+            attempts.Select(a => a.StudentId).Distinct().ToList());
+        var now = DateTime.UtcNow;
+        return attempts.Select(a =>
+        {
+            var summary = IntegritySummary.From(byAttempt.GetValueOrDefault(a.Id) ?? new());
+            var name = a.Student == null ? $"#{a.StudentId}" : $"{a.Student.FirstName} {a.Student.LastName}".Trim();
+            return new ExamAttemptRow(a, name, matriculas.GetValueOrDefault(a.StudentId),
+                new IntegritySummaryView(summary, ExamRules.IsFlagged(summary)),
+                ExamRules.EffectiveAttemptStatus(a, now));
+        }).ToList();
+    }
+
+    // ---------------- PINs ----------------
+
+    public async Task<List<ExamPinRosterEntry>> GetPinRosterAsync(int courseId, User currentUser)
+    {
+        var course = await EnsureCourseAsync(courseId, currentUser);
+        var roster = await _exams.GetRosterAsync(courseId, course.UniversityId);
+        var pins = (await _exams.GetPinsAsync(course.UniversityId, roster.Select(r => r.StudentId).ToList()))
+            .ToDictionary(p => p.UserId);
+        var now = DateTime.UtcNow;
+        return roster.Select(r =>
+        {
+            var pin = pins.GetValueOrDefault(r.StudentId);
+            var locked = pin?.LockedUntil != null && pin.LockedUntil > now ? pin.LockedUntil : null;
+            return new ExamPinRosterEntry(r.StudentId, r.Name, r.Matricula, r.Email, pin != null, pin?.IssuedAt, locked);
+        }).ToList();
+    }
+
+    public async Task<List<ExamPinIssued>> GeneratePinsAsync(int courseId, List<int>? studentIds, bool regenerate,
+        bool sendEmail, User currentUser)
+    {
+        var course = await EnsureCourseAsync(courseId, currentUser);
+        var roster = await _exams.GetRosterAsync(courseId, course.UniversityId);
+        var targets = studentIds == null
+            ? roster
+            : roster.Where(r => studentIds.Contains(r.StudentId)).ToList();
+        if (studentIds != null && targets.Count != studentIds.Distinct().Count())
+            throw new ArgumentException("Algum aluno não está matriculado nesta disciplina.");
+
+        var existing = (await _exams.GetPinsAsync(course.UniversityId, targets.Select(t => t.StudentId).ToList()))
+            .ToDictionary(p => p.UserId);
+        var now = DateTime.UtcNow;
+        var issued = new List<(ExamRosterRow Row, string Pin)>();
+        var changed = new List<StudentExamPin>();
+        foreach (var t in targets)
+        {
+            var pinRow = existing.GetValueOrDefault(t.StudentId);
+            if (pinRow != null && !regenerate) continue;
+            var pin = NewPin();
+            pinRow ??= new StudentExamPin { UserId = t.StudentId, UniversityId = course.UniversityId, PinHash = "" };
+            pinRow.PinHash = BCrypt.Net.BCrypt.HashPassword(pin);
+            pinRow.IssuedAt = now;
+            pinRow.IssuedByUserId = currentUser.UserId;
+            pinRow.FailedAttempts = 0;
+            pinRow.LockedUntil = null;
+            changed.Add(pinRow);
+            issued.Add((t, pin));
+        }
+        if (changed.Count > 0) await _exams.UpsertPinsAsync(changed);
+
+        var result = new List<ExamPinIssued>();
+        foreach (var (row, pin) in issued)
+        {
+            var emailed = false;
+            if (sendEmail && !string.IsNullOrWhiteSpace(row.Email))
+            {
+                try
+                {
+                    await _email.SendExamPinEmailAsync(row.Email!, row.Name, pin, course.Name,
+                        course.University?.Name ?? "", row.LanguagePreference);
+                    emailed = true;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Could not e-mail the exam PIN to student {StudentId}", row.StudentId);
+                }
+            }
+            result.Add(new ExamPinIssued(row.StudentId, row.Name, row.Matricula, row.Email, pin, emailed));
+        }
+
+        if (result.Count > 0)
+            await _audit.LogAsync(currentUser.UserId, currentUser.Username, course.UniversityId, "GenerateExamPins",
+                "Course", course.Id, course.Name, new()
+                {
+                    ["PinsIssued"] = (null, result.Count),
+                    ["Regenerate"] = (null, regenerate),
+                    ["Emailed"] = (null, result.Count(r => r.Emailed)),
+                });
+        return result;
+    }
+
+    public async Task UnlockPinAsync(int courseId, int studentId, User currentUser)
+    {
+        var course = await EnsureCourseAsync(courseId, currentUser);
+        var roster = await _exams.GetRosterAsync(courseId, course.UniversityId);
+        if (roster.All(r => r.StudentId != studentId))
+            throw new KeyNotFoundException("Aluno não está matriculado nesta disciplina");
+        var pin = await _exams.GetPinAsync(course.UniversityId, studentId)
+            ?? throw new KeyNotFoundException("Este aluno ainda não tem PIN");
+        pin.FailedAttempts = 0;
+        pin.LockedUntil = null;
+        await _exams.UpsertPinsAsync(new[] { pin });
+    }
+
+    // ---------------- helpers ----------------
+
+    /// <summary>6 random digits from a CSPRNG (leading zeros allowed).</summary>
+    public static string NewPin()
+        => RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+
+    private async Task<Course> EnsureCourseAsync(int courseId, User currentUser)
+    {
+        var course = await _courses.GetWithDetailsAsync(courseId)
+            ?? throw new KeyNotFoundException($"Course {courseId} not found");
+        EnsureAccess(course, currentUser);
+        return course;
+    }
+
+    private static void EnsureAccess(Course course, User currentUser)
+    {
+        if (currentUser.UserType != UserTypes.SuperAdmin)
+        {
+            if (currentUser.UserType is not (UserTypes.Manager or UserTypes.Tutor
+                or UserTypes.PlatformCoordinator or UserTypes.Professor))
+                throw new UnauthorizedAccessException("Access denied");
+            if (course.UniversityId != currentUser.UniversityId)
+                throw new UnauthorizedAccessException("Access denied: course belongs to a different university");
+        }
+        if (course.University is not { HasExams: true })
+            throw new ExamsNotContractedException();
+    }
+
+    private async Task<Exam> LoadAsync(int id, User currentUser)
+    {
+        var exam = await _exams.GetDetailAsync(id) ?? throw new KeyNotFoundException("Prova não encontrada");
+        EnsureAccess(exam.Course, currentUser);
+        return exam;
+    }
+
+    private async Task EnsureUnlockedAsync(int examId)
+    {
+        if (await _exams.HasAttemptsAsync(examId)) throw new ExamLockedException();
+    }
+
+    private async Task<ExamDetailResult> DetailAsync(Exam exam)
+    {
+        var counts = (await _exams.GetAttemptCountsAsync(new[] { exam.Id })).GetValueOrDefault(exam.Id);
+        var texts = new Dictionary<int, string>();
+        var matchIds = exam.Questions.Where(q => q.BankMatchQuizId != null).Select(q => q.BankMatchQuizId!.Value).ToHashSet();
+        if (matchIds.Count > 0)
+        {
+            foreach (var b in await _exams.GetBankQuizzesAsync(exam.CourseId))
+                if (matchIds.Contains(b.Id)) texts[b.Id] = b.QuestionText;
+        }
+        return new ExamDetailResult(exam, counts.Attempts, counts.Submitted, ExamRules.Status(exam, DateTime.UtcNow), texts);
+    }
+
+    private static bool HasOpen(Exam exam) => exam.Questions.Any(q => q.Type == ExamRules.TypeOpen);
+
+    private static void ApplySettings(Exam exam, Course course, ExamSettingsInput input, bool hasOpenQuestions, bool locked)
+    {
+        var title = (input.Title ?? "").Trim();
+        if (title.Length == 0) throw new ArgumentException("Dê um título para a prova.");
+        if (title.Length > 200) throw new ArgumentException("O título pode ter no máximo 200 caracteres.");
+        if (!ExamRules.Modes.Contains(input.AvailabilityMode))
+            throw new ArgumentException("Modo de disponibilidade inválido.");
+        if (input.ModuleId != null && course.Modules.All(m => m.Id != input.ModuleId))
+            throw new ArgumentException("O módulo escolhido não pertence a esta disciplina.");
+        if (input.TimeLimitMinutes is < 1 or > ExamRules.MaxTimeLimitMinutes)
+            throw new ArgumentException($"O tempo máximo deve ficar entre 1 e {ExamRules.MaxTimeLimitMinutes} minutos.");
+        if (input.MaxAttempts < 1 || input.MaxAttempts > ExamRules.MaxAttemptsLimit)
+            throw new ArgumentException($"O número de tentativas deve ficar entre 1 e {ExamRules.MaxAttemptsLimit}.");
+        if (input.MaxAttempts > 1 && hasOpenQuestions)
+            throw new ArgumentException("Mais de uma tentativa só em provas só de múltipla escolha.");
+
+        DateTime? opens = input.OpensAt == null ? null : Utc(input.OpensAt.Value);
+        DateTime? closes = input.ClosesAt == null ? null : Utc(input.ClosesAt.Value);
+        if (opens != null && closes != null && closes <= opens)
+            throw new ArgumentException("O fechamento precisa ser depois da abertura.");
+        if (input.AvailabilityMode == ExamRules.ModeSchedule && (opens == null) != (closes == null))
+            throw new ArgumentException("Na prova agendada, informe a abertura e o fechamento.");
+
+        if (locked && (input.MaxAttempts != exam.MaxAttempts
+                       || input.ShuffleQuestions != exam.ShuffleQuestions
+                       || input.ShuffleOptions != exam.ShuffleOptions))
+            throw new ExamLockedException();
+
+        exam.ModuleId = input.ModuleId;
+        exam.Title = title;
+        exam.Instructions = string.IsNullOrWhiteSpace(input.Instructions) ? null : input.Instructions.Trim();
+        if (exam.AvailabilityMode != input.AvailabilityMode) exam.IsOpen = false;
+        exam.AvailabilityMode = input.AvailabilityMode;
+        exam.OpensAt = opens;
+        exam.ClosesAt = closes;
+        exam.TimeLimitMinutes = input.TimeLimitMinutes;
+        exam.MaxAttempts = input.MaxAttempts;
+        exam.ShuffleQuestions = input.ShuffleQuestions;
+        exam.ShuffleOptions = input.ShuffleOptions;
+    }
+
+    private static void ValidatePublishable(Exam exam)
+    {
+        if (exam.Questions.Count == 0)
+            throw new ArgumentException("Adicione ao menos uma questão antes de mostrar a prova aos alunos.");
+        if (exam.AvailabilityMode == ExamRules.ModeSchedule && (exam.OpensAt == null || exam.ClosesAt == null))
+            throw new ArgumentException("Na prova agendada, informe a abertura e o fechamento antes de mostrar aos alunos.");
+    }
+
+    private static void ApplyQuestion(ExamQuestion q, ExamQuestionInput input)
+    {
+        if (!ExamRules.QuestionTypes.Contains(input.Type)) throw new ArgumentException("Tipo de questão inválido.");
+        var text = (input.Text ?? "").Trim();
+        if (text.Length == 0) throw new ArgumentException("Escreva o enunciado da questão.");
+        if (text.Length > 20000) throw new ArgumentException("O enunciado é longo demais.");
+        if (input.Points <= 0 || input.Points > 1000) throw new ArgumentException("A pontuação deve ser maior que zero.");
+
+        q.Type = input.Type;
+        q.Text = text;
+        q.Points = Math.Round(input.Points, 2);
+        if (input.Type == ExamRules.TypeMultipleChoice)
+        {
+            var options = (input.Options ?? new()).Select(o => (o ?? "").Trim()).ToList();
+            if (options.Count < ExamRules.MinOptions || options.Count > ExamRules.MaxOptions)
+                throw new ArgumentException($"A questão de múltipla escolha precisa de {ExamRules.MinOptions} a {ExamRules.MaxOptions} alternativas.");
+            if (options.Any(o => o.Length == 0)) throw new ArgumentException("Nenhuma alternativa pode ficar em branco.");
+            if (input.CorrectOptionIndex is not { } correct || correct < 0 || correct >= options.Count)
+                throw new ArgumentException("Marque a alternativa correta.");
+            q.OptionsJson = JsonSerializer.Serialize(options);
+            q.CorrectOptionIndex = correct;
+            q.ExpectedAnswer = null;
+        }
+        else
+        {
+            q.OptionsJson = null;
+            q.CorrectOptionIndex = null;
+            q.ExpectedAnswer = string.IsNullOrWhiteSpace(input.ExpectedAnswer) ? null : input.ExpectedAnswer.Trim();
+        }
+    }
+
+    private static void EnsureAttemptsStillValid(Exam exam, ExamQuestion changed)
+    {
+        if (exam.MaxAttempts > 1 && changed.Type == ExamRules.TypeOpen)
+            throw new ArgumentException("Esta prova permite mais de uma tentativa, então só aceita múltipla escolha. Volte para 1 tentativa para adicionar questões abertas.");
+    }
+
+    /// <summary>Returns the matching bank question id (acknowledged) or null; throws when not acknowledged.</summary>
+    private async Task<int?> CheckBankAsync(int courseId, string text, bool acknowledged)
+    {
+        var bank = await _exams.GetBankQuizzesAsync(courseId);
+        var match = bank.FirstOrDefault(b => ExamRules.IsSimilar(text, b.QuestionText));
+        if (match == null) return null;
+        if (!acknowledged) throw new ExamBankMatchException(match.Id, match.QuestionText);
+        return match.Id;
+    }
+
+    private static DateTime Utc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+    };
+
+    private Task LogAsync(User user, int universityId, string action, Exam exam,
+        Dictionary<string, (object? OldValue, object? NewValue)>? changes = null)
+        => _audit.LogAsync(user.UserId, user.Username, universityId, action, "Exam", exam.Id, exam.Title, changes);
+}

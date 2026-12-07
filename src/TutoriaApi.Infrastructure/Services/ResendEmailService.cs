@@ -359,6 +359,75 @@ public class ResendEmailService : IEmailService
         await SendEmailAsync(toEmail, subject, html, text);
     }
 
+    public async Task SendExamPinEmailAsync(
+        string toEmail, string toName, string pin, string courseName, string universityName, string languageCode = "pt-br")
+    {
+        if (string.IsNullOrWhiteSpace(toEmail))
+            throw new ArgumentException("Email address cannot be null or empty.", nameof(toEmail));
+
+        if (!_isEnabled)
+        {
+            _logger.LogWarning("Email service is disabled. Skipping exam PIN to {Email}", toEmail);
+            return;
+        }
+
+        var safeName = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(toName) ? "Estudante" : toName);
+        var safeCourse = WebUtility.HtmlEncode(courseName);
+        var safeUni = WebUtility.HtmlEncode(universityName);
+        var safePin = WebUtility.HtmlEncode(pin);
+
+        var (subject, intro, label, howto, keep, footer) = languageCode.ToLower() switch
+        {
+            "en" => (
+                $"Your exam PIN — {courseName}",
+                $"Hi {safeName}! This is your personal PIN for exams in TutorIA:",
+                "Your PIN",
+                "When you open an exam in the Provas tab, type your PIN to start.",
+                "Keep it to yourself. If someone else learns it, ask your professor for a new one.",
+                $"Sent by {safeUni} through TutorIA."),
+            "es" => (
+                $"Tu PIN de pruebas — {courseName}",
+                $"¡Hola {safeName}! Este es tu PIN personal para las pruebas en TutorIA:",
+                "Tu PIN",
+                "Al abrir una prueba en la pestaña Provas, escribe tu PIN para empezar.",
+                "No lo compartas. Si alguien más lo conoce, pide uno nuevo a tu profesor.",
+                $"Enviado por {safeUni} a través de TutorIA."),
+            _ => (
+                $"Seu PIN de provas — {courseName}",
+                $"Oi, {safeName}! Este é o seu PIN pessoal para as provas na TutorIA:",
+                "Seu PIN",
+                "Quando abrir uma prova na aba Provas, digite o PIN para começar.",
+                "Não compartilhe. Se outra pessoa souber, peça um novo PIN ao professor.",
+                $"Enviado por {safeUni} pela TutorIA."),
+        };
+
+        var html = $@"
+<!DOCTYPE html>
+<html>
+<head><meta charset=""UTF-8""></head>
+<body style=""margin:0;padding:0;background:#f4f4f4;font-family:Arial,Helvetica,sans-serif;"">
+  <div style=""max-width:560px;margin:24px auto;background:#ffffff;border-radius:12px;overflow:hidden;"">
+    <div style=""background:linear-gradient(90deg,#5e17eb,#5ce1e6);padding:20px 28px;"">
+      <p style=""margin:0;color:#ffffff;font-size:20px;font-weight:bold;"">TutorIA</p>
+    </div>
+    <div style=""padding:28px;"">
+      <p style=""font-size:15px;color:#333333;"">{intro}</p>
+      <div style=""border-left:4px solid #5e17eb;background:#f8f6ff;border-radius:8px;padding:16px 20px;margin:16px 0;"">
+        <p style=""margin:0 0 4px 0;font-size:12px;color:#5e17eb;font-weight:bold;text-transform:uppercase;"">{label} · {safeCourse}</p>
+        <p style=""margin:0;font-size:30px;font-weight:bold;letter-spacing:6px;color:#1a1a1a;font-family:Consolas,Menlo,monospace;"">{safePin}</p>
+      </div>
+      <p style=""font-size:14px;color:#555555;"">{howto}</p>
+      <p style=""font-size:14px;color:#555555;"">{keep}</p>
+      <p style=""font-size:12px;color:#999999;margin-top:24px;"">{footer}</p>
+    </div>
+  </div>
+</body>
+</html>";
+        var text = $"{intro}\n\n{label}: {pin}\n{courseName}\n\n{howto}\n{keep}\n\n{footer}";
+
+        await SendEmailAsync(toEmail, subject, html, text);
+    }
+
     public async Task SendCourseUnusedAlertEmailAsync(
         string toEmail, string toName, int courseId, string courseName, string languageCode = "pt-br")
     {

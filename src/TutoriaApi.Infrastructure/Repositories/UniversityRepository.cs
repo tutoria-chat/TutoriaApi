@@ -115,6 +115,13 @@ public class UniversityRepository : Repository<University>, IUniversityRepositor
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.HasAIQuizzes, hasAIQuizzes));
     }
 
+    public async Task<int> SetHasExamsAsync(int id, bool hasExams)
+    {
+        return await _context.Universities
+            .Where(u => u.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.HasExams, hasExams));
+    }
+
     public async Task<int> SetHasTutorChatAsync(int id, bool hasTutorChat, int dailyChatMessageLimit)
     {
         return await _context.Universities

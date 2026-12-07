@@ -859,6 +859,17 @@ students who sign up and log in themselves:
 - `University.HasTutorChat` (default true): false = grading-only customer; tutoria-api refuses the widget
   (`tutor_not_contracted`). Deploy this migration before tutoria-api.
 
+### Provas (graded exams) module
+- `University.HasExams` (default false, super admin) switches the module on. Tables: `Exams`, `ExamQuestions`,
+  `StudentExamPins`, `ExamAttempts`, `ExamAnswers`, `ExamIntegrityEvents` (migration `AddExamsModule`).
+- This API = professor side (`api/exams`, `ExamService`): exams, questions, practice-bank warning (409 `bank_match`,
+  similarity in `Core/Utilities/ExamRules.cs`), lock once attempts exist (409 `exam_locked`), results with integrity
+  summaries, per-student 6-digit PINs (BCrypt, shown once, optional e-mail). Errors 403 `exams_not_contracted`.
+- tutoria-api (Python, `app/services/exams.py` + `widget_exams.py`) = student side in the widget: PIN → exam token,
+  attempts, autosave, integrity signals, MC auto-score, and the tutor lock (423 `exam_in_progress`).
+  `ExamRules.Status` is mirrored there — keep both in sync. Deploy this migration before tutoria-api.
+- Integrity data are signals, never verdicts (Resolução CNE/CP 1/2026): nothing is sanctioned automatically.
+
 ### Unified Users Table Strategy
 **Decision:** Use ONLY the `Users` table for all user types (student, professor, super_admin)
 

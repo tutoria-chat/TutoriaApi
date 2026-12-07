@@ -220,6 +220,7 @@ public class CoursesController : ControllerBase
                     Code = viewModel.University.Code,
                     Description = viewModel.University.Description,
                     HasAssignments = viewModel.University.HasAssignments,
+                    HasExams = viewModel.University.HasExams,
                     CreatedAt = viewModel.University.CreatedAt,
                     UpdatedAt = viewModel.University.UpdatedAt
                 } : null,

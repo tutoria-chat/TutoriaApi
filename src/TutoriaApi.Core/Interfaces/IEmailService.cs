@@ -105,6 +105,13 @@ public interface IEmailService
         string courseName, string whenLocalFormatted, string timeUntil, string languageCode = "pt-br");
 
     /// <summary>
+    /// The student's personal PIN for Provas (graded exams in the widget). Sent only when the
+    /// professor ticks "send by e-mail" while generating PINs; the PIN is never stored in clear.
+    /// </summary>
+    Task SendExamPinEmailAsync(
+        string toEmail, string toName, string pin, string courseName, string universityName, string languageCode = "pt-br");
+
+    /// <summary>
     /// Daily alert to an assigned professor: the course has an access key but
     /// no students for 3+ days. Links to the course page (where "course not in
     /// use" stops the alerts).

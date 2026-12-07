@@ -156,7 +156,10 @@ public class UniversityService : IUniversityService
         existing.IsEnterprise = university.IsEnterprise;
         existing.HasAssignments = university.HasAssignments;
         existing.HasAIQuizzes = university.HasAIQuizzes;
+        if (existing.HasExams != university.HasExams)
+            changes["HasExams"] = (existing.HasExams, university.HasExams);
         existing.HasTutorChat = university.HasTutorChat;
+        existing.HasExams = university.HasExams;
         existing.DailyChatMessageLimit = Math.Clamp(university.DailyChatMessageLimit, 1, 1000);
         existing.MaxCourses = university.MaxCourses;
         existing.MaxModules = university.MaxModules;
@@ -176,6 +179,7 @@ public class UniversityService : IUniversityService
             id, university.HasAssignments, rows);
         await _universityRepository.SetHasAIQuizzesAsync(id, university.HasAIQuizzes);
         await _universityRepository.SetHasTutorChatAsync(id, university.HasTutorChat, existing.DailyChatMessageLimit);
+        await _universityRepository.SetHasExamsAsync(id, university.HasExams);
 
         // Audit log: Only log if there were actual changes
         if (changes.Any())

@@ -106,6 +106,12 @@ public class TutoriaDbContext : DbContext
     public DbSet<GradingJob> GradingJobs { get; set; }
     public DbSet<GradingAnswerFingerprint> GradingAnswerFingerprints { get; set; }
     public DbSet<GradingExtraAllowance> GradingExtraAllowances { get; set; }
+    public DbSet<Exam> Exams { get; set; }
+    public DbSet<ExamQuestion> ExamQuestions { get; set; }
+    public DbSet<StudentExamPin> StudentExamPins { get; set; }
+    public DbSet<ExamAttempt> ExamAttempts { get; set; }
+    public DbSet<ExamAnswer> ExamAnswers { get; set; }
+    public DbSet<ExamIntegrityEvent> ExamIntegrityEvents { get; set; }
     public DbSet<CourseEvent> CourseEvents { get; set; }
     public DbSet<CourseEventReminderLog> CourseEventReminderLogs { get; set; }
     public DbSet<CourseLifecycleNotification> CourseLifecycleNotifications { get; set; }
@@ -167,6 +173,7 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.DailyChatMessageLimit).HasColumnName("DailyChatMessageLimit").HasDefaultValue(75);
             entity.HasCheckConstraint("CK_Universities_DailyChatMessageLimit",
                 "\"DailyChatMessageLimit\" BETWEEN 1 AND 1000");
+            entity.Property(e => e.HasExams).HasColumnName("HasExams").HasDefaultValue(false);
             entity.Property(e => e.GradingDailyReanalysisLimit).HasColumnName("GradingDailyReanalysisLimit").HasDefaultValue(3);
             entity.Property(e => e.GradingTotalReanalysisLimit).HasColumnName("GradingTotalReanalysisLimit").HasDefaultValue(10);
             entity.HasCheckConstraint("CK_Universities_GradingReanalysisLimits",
@@ -1467,6 +1474,98 @@ public class TutoriaDbContext : DbContext
             entity.HasOne<University>().WithMany().HasForeignKey(e => e.UniversityId).OnDelete(DeleteBehavior.Cascade);
             entity.HasCheckConstraint("CK_GradingExtraAllowances_Positive",
                 "\"ExtraReanalyses\" >= 1 AND \"PriceBRL\" >= 0");
+        });
+
+        // ---- Provas (graded exams). tutoria-api maps these tables for the student side. ----
+        modelBuilder.Entity<Exam>(entity =>
+        {
+            entity.ToTable("Exams");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.AvailabilityMode).HasMaxLength(20).HasDefaultValue("schedule").IsRequired();
+            entity.Property(e => e.IsVisible).HasDefaultValue(false);
+            entity.Property(e => e.IsOpen).HasDefaultValue(false);
+            entity.Property(e => e.MaxAttempts).HasDefaultValue(1);
+            entity.Property(e => e.ShuffleQuestions).HasDefaultValue(false);
+            entity.Property(e => e.ShuffleOptions).HasDefaultValue(false);
+            entity.HasIndex(e => new { e.CourseId, e.DeletedAt });
+            entity.HasOne(e => e.Course).WithMany().HasForeignKey(e => e.CourseId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Module).WithMany().HasForeignKey(e => e.ModuleId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedByUserId)
+                .HasPrincipalKey(u => u.UserId).OnDelete(DeleteBehavior.NoAction);
+            entity.HasCheckConstraint("CK_Exams_AvailabilityMode", "\"AvailabilityMode\" IN ('schedule','manual')");
+            entity.HasCheckConstraint("CK_Exams_MaxAttempts", "\"MaxAttempts\" BETWEEN 1 AND 10");
+            entity.HasCheckConstraint("CK_Exams_TimeLimit", "\"TimeLimitMinutes\" IS NULL OR \"TimeLimitMinutes\" BETWEEN 1 AND 600");
+            entity.HasCheckConstraint("CK_Exams_Window", "\"OpensAt\" IS NULL OR \"ClosesAt\" IS NULL OR \"ClosesAt\" > \"OpensAt\"");
+        });
+
+        modelBuilder.Entity<ExamQuestion>(entity =>
+        {
+            entity.ToTable("ExamQuestions");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Type).HasMaxLength(20).IsRequired();
+            entity.Property(e => e.Text).IsRequired();
+            entity.Property(e => e.Points).HasPrecision(6, 2);
+            entity.HasIndex(e => new { e.ExamId, e.Position });
+            entity.HasOne(e => e.Exam).WithMany(x => x.Questions).HasForeignKey(e => e.ExamId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasCheckConstraint("CK_ExamQuestions_Type", "\"Type\" IN ('multiple_choice','open')");
+            entity.HasCheckConstraint("CK_ExamQuestions_Points", "\"Points\" > 0");
+        });
+
+        modelBuilder.Entity<StudentExamPin>(entity =>
+        {
+            entity.ToTable("StudentExamPins");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.PinHash).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.FailedAttempts).HasDefaultValue(0);
+            entity.HasIndex(e => new { e.UserId, e.UniversityId }).IsUnique();
+            entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId)
+                .HasPrincipalKey(u => u.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<University>().WithMany().HasForeignKey(e => e.UniversityId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ExamAttempt>(entity =>
+        {
+            entity.ToTable("ExamAttempts");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Status).HasMaxLength(20).IsRequired();
+            entity.Property(e => e.QuestionOrderJson).IsRequired();
+            entity.Property(e => e.AutoScore).HasPrecision(7, 2);
+            entity.Property(e => e.AutoMaxScore).HasPrecision(7, 2);
+            entity.Property(e => e.SessionNonce).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.ClientInfo).HasMaxLength(500);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()");
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()");
+            entity.HasIndex(e => new { e.ExamId, e.StudentId, e.AttemptNumber }).IsUnique();
+            entity.HasIndex(e => new { e.ExamId, e.Status });
+            entity.HasIndex(e => new { e.StudentId, e.Status });
+            entity.HasOne(e => e.Exam).WithMany().HasForeignKey(e => e.ExamId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Student).WithMany().HasForeignKey(e => e.StudentId)
+                .HasPrincipalKey(u => u.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasCheckConstraint("CK_ExamAttempts_Status", "\"Status\" IN ('in_progress','submitted','expired')");
+        });
+
+        modelBuilder.Entity<ExamAnswer>(entity =>
+        {
+            entity.ToTable("ExamAnswers");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.AutoPoints).HasPrecision(6, 2);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()");
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()");
+            entity.HasIndex(e => new { e.AttemptId, e.QuestionId }).IsUnique();
+            entity.HasOne(e => e.Attempt).WithMany(a => a.Answers).HasForeignKey(e => e.AttemptId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<ExamQuestion>().WithMany().HasForeignKey(e => e.QuestionId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<ExamIntegrityEvent>(entity =>
+        {
+            entity.ToTable("ExamIntegrityEvents");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Type).HasMaxLength(40).IsRequired();
+            entity.Property(e => e.Detail).HasMaxLength(200);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()");
+            entity.HasIndex(e => e.AttemptId);
+            entity.HasOne<ExamAttempt>().WithMany().HasForeignKey(e => e.AttemptId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<GradingJob>(entity =>
