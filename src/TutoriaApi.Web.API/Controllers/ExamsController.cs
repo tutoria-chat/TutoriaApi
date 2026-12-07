@@ -33,7 +33,7 @@ public class ExamsController : ControllerBase
         {
             if (courseId <= 0) return BadRequest(new { message = "courseId is required" });
             var items = await _exams.ListAsync(courseId, user);
-            return Ok(items.Select(e => MapList(e.Exam, e.Attempts, e.Submitted, e.Status)).ToList());
+            return Ok(items.Select(e => MapList(e)).ToList());
         });
 
     [HttpGet("{id:int}")]
@@ -116,6 +116,9 @@ public class ExamsController : ControllerBase
             var rows = await _exams.GetAttemptsAsync(id, user);
             var detail = await _exams.GetAsync(id, user);
             var hasOpen = detail?.Exam.Questions.Any(q => q.Type == ExamRules.TypeOpen) ?? false;
+            var progress = detail == null
+                ? new Dictionary<int, ExamReviewProgress>()
+                : await _exams.GetReviewProgressAsync(detail.Exam, rows.Select(r => r.Attempt).ToList());
             return Ok(rows.Select(r => new ExamAttemptSummaryDto
             {
                 Id = r.Attempt.Id,
@@ -144,8 +147,45 @@ public class ExamsController : ControllerBase
                     Resumed = r.Integrity.Summary.Resumed,
                 },
                 Flagged = r.Integrity.Flagged,
+                ReviewStatus = r.Attempt.ReviewStatus,
+                ReviewedCount = progress.GetValueOrDefault(r.Attempt.Id)?.Reviewed ?? 0,
+                QuestionCount = progress.GetValueOrDefault(r.Attempt.Id)?.Total ?? 0,
+                FinalScore = r.Attempt.FinalScore,
+                MaxScore = r.Attempt.MaxScore,
+                ApprovedAt = r.Attempt.ApprovedAt,
+                ReleasedAt = r.Attempt.ReleasedAt,
             }).ToList());
         });
+
+    // ---------------- human review (phase 2) ----------------
+
+    [HttpGet("{id:int}/attempts/{attemptId:int}/review")]
+    public Task<IActionResult> AttemptReview(int id, int attemptId)
+        => Run(async user => Ok(MapReview(await _exams.GetAttemptReviewAsync(id, attemptId, user))));
+
+    [HttpPut("{id:int}/attempts/{attemptId:int}/questions/{questionId:int}/review")]
+    public Task<IActionResult> ReviewAnswer(int id, int attemptId, int questionId, [FromBody] ExamAnswerReviewRequest request)
+        => Run(async user =>
+        {
+            var item = await _exams.ReviewAnswerAsync(id, attemptId, questionId, request.Points, request.Comment,
+                request.Reviewed, user);
+            return Ok(MapReviewQuestion(item));
+        });
+
+    [HttpPost("{id:int}/attempts/{attemptId:int}/approve")]
+    public Task<IActionResult> Approve(int id, int attemptId, [FromBody] ExamApproveRequest? request)
+        => Run(async user => Ok(MapReview(await _exams.ApproveAttemptAsync(id, attemptId, request?.Comment, user))));
+
+    [HttpPost("{id:int}/attempts/{attemptId:int}/reopen")]
+    public Task<IActionResult> Reopen(int id, int attemptId)
+        => Run(async user => Ok(MapReview(await _exams.ReopenAttemptAsync(id, attemptId, user))));
+
+    [HttpPost("{id:int}/release")]
+    public Task<IActionResult> Release(int id, [FromBody] ExamReleaseRequest? request)
+        => Run(async user => Ok(new ExamReleaseResponse
+        {
+            Released = await _exams.ReleaseAsync(id, request?.AttemptIds, user),
+        }));
 
     [HttpGet("pins")]
     public Task<IActionResult> Pins([FromQuery] int courseId)
@@ -219,6 +259,10 @@ public class ExamsController : ControllerBase
                 bankMatch = new ExamBankMatchDto { QuizId = ex.QuizId, QuestionText = ex.QuestionText },
             });
         }
+        catch (ExamReviewException ex)
+        {
+            return Conflict(new { code = ex.Code, message = ex.Message, missing = ex.Missing });
+        }
         catch (KeyNotFoundException ex)
         {
             return NotFound(new { message = ex.Message });
@@ -245,8 +289,12 @@ public class ExamsController : ControllerBase
     private static ExamQuestionInput ToInput(ExamQuestionUpsertRequest r) => new(
         r.Type, r.Text, r.Points, r.Options, r.CorrectOptionIndex, r.ExpectedAnswer, r.AcknowledgeBankMatch);
 
-    private static T Fill<T>(T dto, Exam e, int attempts, int submitted, string status) where T : ExamListItemDto
+    private static T Fill<T>(T dto, Exam e, int attempts, int submitted, string status, int approved, int released)
+        where T : ExamListItemDto
     {
+        dto.ApprovedCount = approved;
+        dto.ReleasedCount = released;
+        dto.CanSendToBank = status != ExamRules.StatusOpen && approved > 0;
         dto.Id = e.Id;
         dto.CourseId = e.CourseId;
         dto.ModuleId = e.ModuleId;
@@ -271,12 +319,12 @@ public class ExamsController : ControllerBase
         return dto;
     }
 
-    private static ExamListItemDto MapList(Exam e, int attempts, int submitted, string status)
-        => Fill(new ExamListItemDto(), e, attempts, submitted, status);
+    private static ExamListItemDto MapList(ExamListEntry e)
+        => Fill(new ExamListItemDto(), e.Exam, e.Attempts, e.Submitted, e.Status, e.Approved, e.Released);
 
     private static ExamDetailDto MapDetail(ExamDetailResult d)
     {
-        var dto = Fill(new ExamDetailDto(), d.Exam, d.Attempts, d.Submitted, d.Status);
+        var dto = Fill(new ExamDetailDto(), d.Exam, d.Attempts, d.Submitted, d.Status, d.Approved, d.Released);
         dto.Instructions = d.Exam.Instructions;
         dto.ShuffleQuestions = d.Exam.ShuffleQuestions;
         dto.ShuffleOptions = d.Exam.ShuffleOptions;
@@ -296,6 +344,8 @@ public class ExamsController : ControllerBase
             CorrectOptionIndex = q.CorrectOptionIndex,
             ExpectedAnswer = q.ExpectedAnswer,
             SourceQuizId = q.SourceQuizId,
+            SentToBankQuizId = q.SentToBankQuizId,
+            SentToBankAt = q.SentToBankAt,
             BankMatch = q.BankMatchQuizId == null
                 ? null
                 : new ExamBankMatchDto
@@ -304,4 +354,111 @@ public class ExamsController : ControllerBase
                     QuestionText = bankTexts != null && bankTexts.TryGetValue(q.BankMatchQuizId.Value, out var t) ? t : "",
                 },
         };
+
+    private static ExamAttemptReviewDto MapReview(ExamAttemptReview r)
+    {
+        var a = r.Attempt;
+        var questions = r.Items.Select(MapReviewQuestion).ToList();
+        var position = 1;
+        foreach (var q in questions) q.Position = position++;
+        var s = r.Integrity.Summary;
+        return new ExamAttemptReviewDto
+        {
+            Id = a.Id,
+            ExamId = r.Exam.Id,
+            ExamTitle = r.Exam.Title,
+            StudentId = a.StudentId,
+            StudentName = r.StudentName,
+            Matricula = r.Matricula,
+            AttemptNumber = a.AttemptNumber,
+            Status = r.EffectiveStatus,
+            StartedAt = a.StartedAt,
+            SubmittedAt = a.SubmittedAt,
+            DeadlineAt = a.DeadlineAt,
+            AutoScore = a.AutoScore,
+            AutoMaxScore = a.AutoMaxScore,
+            ReviewStatus = a.ReviewStatus,
+            FinalScore = a.FinalScore,
+            MaxScore = a.MaxScore ?? questions.Sum(q => q.Points),
+            ReviewerComment = a.ReviewerComment,
+            ApprovedAt = a.ApprovedAt,
+            ApprovedByName = r.ApprovedByName,
+            ReleasedAt = a.ReleasedAt,
+            ReleasedByName = r.ReleasedByName,
+            ReviewedCount = questions.Count(q => q.Answer.ReviewedAt != null && q.Answer.ReviewedPoints != null),
+            QuestionCount = questions.Count,
+            CurrentScore = questions.Sum(q => q.Answer.ReviewedPoints ?? 0),
+            Integrity = new ExamIntegrityDto
+            {
+                LeftPage = s.LeftPage,
+                LeftPageSeconds = s.LeftPageSeconds,
+                Paste = s.Paste,
+                PastedChars = s.PastedChars,
+                CopyBlocked = s.CopyBlocked,
+                KeylessInput = s.KeylessInput,
+                FullscreenExit = s.FullscreenExit,
+                AiExtension = s.AiExtension,
+                ConcurrentSession = s.ConcurrentSession,
+                Resumed = s.Resumed,
+            },
+            Flagged = r.Integrity.Flagged,
+            Events = r.Events.Select(e => new ExamIntegrityEventDto
+            {
+                Type = e.Type,
+                QuestionId = e.QuestionId,
+                Chars = e.Chars,
+                DurationMs = e.DurationMs,
+                Detail = e.Detail,
+                OccurredAt = e.OccurredAt,
+            }).ToList(),
+            Questions = questions,
+        };
+    }
+
+    private static ExamReviewQuestionDto MapReviewQuestion(ExamReviewItem item)
+    {
+        var q = item.Question;
+        var ans = item.Answer;
+        bool? correct = null;
+        decimal? auto = null;
+        if (q.Type == ExamRules.TypeMultipleChoice)
+        {
+            correct = ans?.SelectedOptionIndex != null && ans.SelectedOptionIndex == q.CorrectOptionIndex;
+            auto = correct == true ? q.Points : 0m;
+        }
+        JsonElement? draft = null;
+        if (!string.IsNullOrWhiteSpace(ans?.AiDraftJson))
+        {
+            try { draft = JsonDocument.Parse(ans!.AiDraftJson!).RootElement.Clone(); }
+            catch (JsonException) { }
+        }
+        var hasAnswer = ans != null && (ans.SelectedOptionIndex != null || !string.IsNullOrWhiteSpace(ans.TextAnswer));
+        return new ExamReviewQuestionDto
+        {
+            QuestionId = q.Id,
+            Position = q.Position,
+            Type = q.Type,
+            Text = q.Text,
+            Points = q.Points,
+            Options = q.OptionsJson == null ? null : JsonSerializer.Deserialize<List<string>>(q.OptionsJson),
+            CorrectOptionIndex = q.CorrectOptionIndex,
+            ExpectedAnswer = q.ExpectedAnswer,
+            Answer = new ExamAnswerReviewDto
+            {
+                AnswerId = ans?.Id,
+                SelectedOptionIndex = ans?.SelectedOptionIndex,
+                TextAnswer = ans?.TextAnswer,
+                AnsweredAt = hasAnswer ? ans!.AnsweredAt : null,
+                IsCorrect = correct,
+                AutoPoints = auto,
+                ReviewedPoints = ans?.ReviewedPoints,
+                ReviewerComment = ans?.ReviewerComment,
+                ReviewedAt = ans?.ReviewedAt,
+                AiDraft = draft,
+                AiDraftAt = ans?.AiDraftAt,
+                AiDraftCount = ans?.AiDraftCount ?? 0,
+                AiDraftsLeft = Math.Max(0, ExamRules.MaxAiDraftsPerAnswer - (ans?.AiDraftCount ?? 0)),
+            },
+        };
+    }
 }

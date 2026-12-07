@@ -141,4 +141,48 @@ public class ExamsControllerTests
     [Fact]
     public async Task Delete_ReturnsNoContent()
         => Assert.IsType<NoContentResult>(await Controller().Delete(7));
+
+    [Fact]
+    public async Task Approve_Incomplete_Returns409WithCode()
+    {
+        _service.Setup(s => s.ApproveAttemptAsync(7, 70, null, Prof))
+            .ThrowsAsync(new ExamReviewException("review_incomplete", "Falta conferir 1 questão.", 1));
+        var result = await Controller().Approve(7, 70, new ExamApproveRequest());
+        Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal("review_incomplete", Code(result));
+    }
+
+    [Fact]
+    public async Task AttemptReview_MapsAnswersKeyAndAiDraft()
+    {
+        var exam = new Exam { Id = 7, CourseId = 5, Title = "P1", AvailabilityMode = "manual" };
+        var mc = new ExamQuestion
+        {
+            Id = 1, Position = 1, Type = "multiple_choice", Text = "A", Points = 2,
+            OptionsJson = "[\"x\",\"y\"]", CorrectOptionIndex = 1,
+        };
+        var open = new ExamQuestion { Id = 2, Position = 2, Type = "open", Text = "B", Points = 3, ExpectedAnswer = "E" };
+        var attempt = new ExamAttempt { Id = 70, ExamId = 7, StudentId = 3, Status = "submitted", QuestionOrderJson = "[]" };
+        var mcAnswer = new ExamAnswer { QuestionId = 1, SelectedOptionIndex = 1, AnsweredAt = DateTime.UtcNow };
+        var openAnswer = new ExamAnswer
+        {
+            QuestionId = 2, TextAnswer = "resposta", AnsweredAt = DateTime.UtcNow, ReviewedPoints = 1, ReviewedAt = DateTime.UtcNow,
+            AiDraftJson = "{\"summary\":\"ok\",\"suggested_verdict\":null}", AiDraftCount = 1,
+        };
+        var review = new ExamAttemptReview(exam, attempt, "A S", "M1",
+            new IntegritySummaryView(new TutoriaApi.Core.Utilities.IntegritySummary(), false), "submitted",
+            new List<ExamIntegrityEvent>(), new List<ExamReviewItem> { new(mc, mcAnswer), new(open, openAnswer) }, null, null);
+        _service.Setup(s => s.GetAttemptReviewAsync(7, 70, Prof)).ReturnsAsync(review);
+
+        var ok = Assert.IsType<OkObjectResult>(await Controller().AttemptReview(7, 70));
+        var dto = Assert.IsType<ExamAttemptReviewDto>(ok.Value);
+        Assert.Equal(2, dto.QuestionCount);
+        Assert.Equal(1, dto.ReviewedCount);
+        Assert.Equal(5m, dto.MaxScore);
+        Assert.Equal(1m, dto.CurrentScore);
+        Assert.True(dto.Questions[0].Answer.IsCorrect);
+        Assert.Equal(2m, dto.Questions[0].Answer.AutoPoints);
+        Assert.Equal("ok", dto.Questions[1].Answer.AiDraft!.Value.GetProperty("summary").GetString());
+        Assert.Equal(2, dto.Questions[1].Answer.AiDraftsLeft);
+    }
 }

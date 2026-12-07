@@ -23,6 +23,11 @@ public static class ExamRules
     public const string AttemptSubmitted = "submitted";
     public const string AttemptExpired = "expired";
 
+    public const string ReviewPending = "pending";
+    public const string ReviewApproved = "approved";
+    /// <summary>Assistant drafts per answer (first + regenerations); enforced by tutoria-api.</summary>
+    public const int MaxAiDraftsPerAnswer = 3;
+
     public const string StatusHidden = "hidden";
     public const string StatusUpcoming = "upcoming";
     public const string StatusOpen = "open";

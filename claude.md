@@ -869,6 +869,12 @@ students who sign up and log in themselves:
   attempts, autosave, integrity signals, MC auto-score, and the tutor lock (423 `exam_in_progress`).
   `ExamRules.Status` is mirrored there — keep both in sync. Deploy this migration before tutoria-api.
 - Integrity data are signals, never verdicts (Resolução CNE/CP 1/2026): nothing is sanctioned automatically.
+- Phase 2 (migration `AddExamReview`): human review in the dashboard's separate window. Per answer the professor gives
+  points + comment and ticks "Conferida" (`ExamAnswer.ReviewedPoints/ReviewedAt`, blank questions get a row on
+  review); `approve` only when every question of the attempt is checked (409 `review_incomplete`), sums
+  `FinalScore`; `release` publishes approved attempts (`ReleasedAt`; the widget shows only released grades);
+  `reopen` hides the grade again. Never bulk-approve. tutoria-api writes `ExamAnswer.AiDraftJson` (assistant help on
+  open answers, max `ExamRules.MaxAiDraftsPerAnswer`) and `ExamQuestion.SentToBankQuizId` (closed question → bank).
 
 ### Unified Users Table Strategy
 **Decision:** Use ONLY the `Users` table for all user types (student, professor, super_admin)

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel.DataAnnotations;
 
 namespace TutoriaApi.Web.API.DTOs;
@@ -23,6 +24,11 @@ public class ExamListItemDto
     public int SubmittedCount { get; set; }
     public string Status { get; set; } = "hidden";
     public bool Locked { get; set; }
+    /// <summary>Attempts whose correction the professor confirmed / whose grade the student sees.</summary>
+    public int ApprovedCount { get; set; }
+    public int ReleasedCount { get; set; }
+    /// <summary>Closed questions may go to the practice bank: the exam isn't open and something was graded.</summary>
+    public bool CanSendToBank { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 }
@@ -53,6 +59,8 @@ public class ExamQuestionDto
     public string? ExpectedAnswer { get; set; }
     public int? SourceQuizId { get; set; }
     public ExamBankMatchDto? BankMatch { get; set; }
+    public int? SentToBankQuizId { get; set; }
+    public DateTime? SentToBankAt { get; set; }
 }
 
 public class ExamUpsertRequest
@@ -133,6 +141,115 @@ public class ExamAttemptSummaryDto
     public bool HasOpenQuestions { get; set; }
     public ExamIntegrityDto Integrity { get; set; } = new();
     public bool Flagged { get; set; }
+    /// <summary>"pending" or "approved".</summary>
+    public string ReviewStatus { get; set; } = "pending";
+    public int ReviewedCount { get; set; }
+    public int QuestionCount { get; set; }
+    public decimal? FinalScore { get; set; }
+    public decimal? MaxScore { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public DateTime? ReleasedAt { get; set; }
+}
+
+public class ExamIntegrityEventDto
+{
+    public string Type { get; set; } = "";
+    public int? QuestionId { get; set; }
+    public int? Chars { get; set; }
+    public int? DurationMs { get; set; }
+    public string? Detail { get; set; }
+    public DateTime OccurredAt { get; set; }
+}
+
+/// <summary>The student's answer and the professor's review of one question (fields null when left blank).</summary>
+public class ExamAnswerReviewDto
+{
+    public int? AnswerId { get; set; }
+    public int? SelectedOptionIndex { get; set; }
+    public string? TextAnswer { get; set; }
+    public DateTime? AnsweredAt { get; set; }
+    /// <summary>Multiple choice: the answer matches the key (computed, not a grade).</summary>
+    public bool? IsCorrect { get; set; }
+    /// <summary>Multiple choice: points the key gives; the professor confirms or changes them.</summary>
+    public decimal? AutoPoints { get; set; }
+    public decimal? ReviewedPoints { get; set; }
+    public string? ReviewerComment { get; set; }
+    public DateTime? ReviewedAt { get; set; }
+    /// <summary>Assistant help for open answers (JSON written by tutoria-api), a suggestion only.</summary>
+    public JsonElement? AiDraft { get; set; }
+    public DateTime? AiDraftAt { get; set; }
+    public int AiDraftCount { get; set; }
+    public int AiDraftsLeft { get; set; }
+}
+
+public class ExamReviewQuestionDto
+{
+    public int QuestionId { get; set; }
+    public int Position { get; set; }
+    public string Type { get; set; } = "";
+    public string Text { get; set; } = "";
+    public decimal Points { get; set; }
+    public List<string>? Options { get; set; }
+    public int? CorrectOptionIndex { get; set; }
+    public string? ExpectedAnswer { get; set; }
+    public ExamAnswerReviewDto Answer { get; set; } = new();
+}
+
+public class ExamAttemptReviewDto
+{
+    public int Id { get; set; }
+    public int ExamId { get; set; }
+    public string ExamTitle { get; set; } = "";
+    public int StudentId { get; set; }
+    public string StudentName { get; set; } = "";
+    public string? Matricula { get; set; }
+    public int AttemptNumber { get; set; }
+    public string Status { get; set; } = "";
+    public DateTime StartedAt { get; set; }
+    public DateTime? SubmittedAt { get; set; }
+    public DateTime? DeadlineAt { get; set; }
+    public decimal? AutoScore { get; set; }
+    public decimal? AutoMaxScore { get; set; }
+    public string ReviewStatus { get; set; } = "pending";
+    public decimal? FinalScore { get; set; }
+    public decimal? MaxScore { get; set; }
+    public string? ReviewerComment { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public string? ApprovedByName { get; set; }
+    public DateTime? ReleasedAt { get; set; }
+    public string? ReleasedByName { get; set; }
+    public int ReviewedCount { get; set; }
+    public int QuestionCount { get; set; }
+    /// <summary>Sum of the points given so far (reviewed or not).</summary>
+    public decimal CurrentScore { get; set; }
+    public ExamIntegrityDto Integrity { get; set; } = new();
+    public bool Flagged { get; set; }
+    public List<ExamIntegrityEventDto> Events { get; set; } = new();
+    public List<ExamReviewQuestionDto> Questions { get; set; } = new();
+}
+
+public class ExamAnswerReviewRequest
+{
+    public decimal? Points { get; set; }
+    [MaxLength(4000)] public string? Comment { get; set; }
+    /// <summary>True = "Conferida" (requires points); false = unchecked.</summary>
+    public bool Reviewed { get; set; }
+}
+
+public class ExamApproveRequest
+{
+    [MaxLength(4000)] public string? Comment { get; set; }
+}
+
+public class ExamReleaseRequest
+{
+    /// <summary>Null = every confirmed correction not yet released.</summary>
+    public List<int>? AttemptIds { get; set; }
+}
+
+public class ExamReleaseResponse
+{
+    public int Released { get; set; }
 }
 
 public class ExamPinRosterDto

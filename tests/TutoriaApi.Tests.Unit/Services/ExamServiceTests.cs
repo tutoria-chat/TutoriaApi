@@ -46,7 +46,7 @@ public class ExamServiceTests
         _service = new ExamService(_repo.Object, _courses.Object, _email.Object, _audit.Object,
             Mock.Of<ILogger<ExamService>>());
         _repo.Setup(r => r.GetAttemptCountsAsync(It.IsAny<IReadOnlyCollection<int>>()))
-            .ReturnsAsync(new Dictionary<int, (int, int)>());
+            .ReturnsAsync(new Dictionary<int, ExamAttemptCounts>());
         _repo.Setup(r => r.GetBankQuizzesAsync(It.IsAny<int>())).ReturnsAsync(new List<BankQuizRow>());
     }
 
@@ -136,7 +136,7 @@ public class ExamServiceTests
         exam.IsOpen = true;
         _repo.Setup(r => r.GetByCourseAsync(5)).ReturnsAsync(new List<Exam> { exam });
         _repo.Setup(r => r.GetAttemptCountsAsync(It.IsAny<IReadOnlyCollection<int>>()))
-            .ReturnsAsync(new Dictionary<int, (int, int)> { [7] = (3, 2) });
+            .ReturnsAsync(new Dictionary<int, ExamAttemptCounts> { [7] = new(3, 2) });
 
         var list = await _service.ListAsync(5, SuperAdmin);
 
@@ -586,6 +586,211 @@ public class ExamServiceTests
         Assert.True(roster.First(r => r.StudentId == 3).HasPin);
         Assert.Null(roster.First(r => r.StudentId == 3).LockedUntil);
         Assert.False(roster.First(r => r.StudentId == 8).HasPin);
+    }
+
+    // ---------------- human review (phase 2) ----------------
+
+    private ExamAttempt SetupAttempt(Exam exam, string status = "submitted", params ExamAnswer[] answers)
+    {
+        var attempt = new ExamAttempt
+        {
+            Id = 70, ExamId = exam.Id, StudentId = 3, AttemptNumber = 1, Status = status,
+            StartedAt = DateTime.UtcNow.AddMinutes(-30), SubmittedAt = DateTime.UtcNow.AddMinutes(-5),
+            QuestionOrderJson = JsonSerializer.Serialize(exam.Questions.Select(q => q.Id).Reverse().ToList()),
+            Student = Student,
+        };
+        attempt.Answers.AddRange(answers);
+        _repo.Setup(r => r.GetAttemptForReviewAsync(exam.Id, attempt.Id)).ReturnsAsync(attempt);
+        _repo.Setup(r => r.GetIntegrityEventsAsync(It.IsAny<IReadOnlyCollection<int>>()))
+            .ReturnsAsync(new List<ExamIntegrityEvent>());
+        _repo.Setup(r => r.GetMatriculasAsync(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<int>>()))
+            .ReturnsAsync(new Dictionary<int, string?> { [3] = "M123" });
+        _repo.Setup(r => r.GetUserNamesAsync(It.IsAny<IReadOnlyCollection<int>>()))
+            .ReturnsAsync(new Dictionary<int, string> { [2] = "Ana Prof" });
+        return attempt;
+    }
+
+    [Fact]
+    public async Task GetAttemptReview_ListsQuestionsInExamOrder_IncludingBlank()
+    {
+        var exam = ExamOf(CourseWith(), Mc(1, 1), Open(2, 2));
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam, "submitted", new ExamAnswer { QuestionId = 1, SelectedOptionIndex = 0, AnsweredAt = DateTime.UtcNow });
+
+        var review = await _service.GetAttemptReviewAsync(7, 70, Professor);
+
+        Assert.Equal(new[] { 1, 2 }, review.Items.Select(i => i.Question.Id));
+        Assert.NotNull(review.Items[0].Answer);
+        Assert.Null(review.Items[1].Answer);
+        Assert.Equal("M123", review.Matricula);
+    }
+
+    [Fact]
+    public async Task GetAttemptReview_OtherUniversity_Denied()
+    {
+        var exam = ExamOf(CourseWith(), Mc(1));
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.GetAttemptReviewAsync(7, 70, OtherUniProfessor));
+    }
+
+    [Fact]
+    public async Task ReviewAnswer_BlankQuestion_CreatesRowAndChecksIt()
+    {
+        var exam = ExamOf(CourseWith(), Mc(1, 1), Open(2, 2));
+        SetupExam(exam, hasAttempts: true);
+        var attempt = SetupAttempt(exam);
+
+        var item = await _service.ReviewAnswerAsync(7, 70, 2, 0m, " Faltou responder ", true, Professor);
+
+        Assert.NotNull(item.Answer);
+        Assert.Equal(0m, item.Answer!.ReviewedPoints);
+        Assert.Equal("Faltou responder", item.Answer.ReviewerComment);
+        Assert.NotNull(item.Answer.ReviewedAt);
+        Assert.Equal(2, item.Answer.ReviewedByUserId);
+        Assert.Single(attempt.Answers);
+        _repo.Verify(r => r.AddAnswer(It.IsAny<ExamAnswer>()), Times.Once);
+        _repo.Verify(r => r.SaveChangesAsync(), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(2.5)]
+    public async Task ReviewAnswer_PointsOutOfRange_Throws(double points)
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam);
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => _service.ReviewAnswerAsync(7, 70, 2, (decimal)points, null, true, Professor));
+    }
+
+    [Fact]
+    public async Task ReviewAnswer_CheckedWithoutPoints_Throws()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam);
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.ReviewAnswerAsync(7, 70, 2, null, null, true, Professor));
+    }
+
+    [Fact]
+    public async Task ReviewAnswer_Unchecked_KeepsPointsButClearsCheck()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        var answer = new ExamAnswer { QuestionId = 2, TextAnswer = "x", ReviewedAt = DateTime.UtcNow, ReviewedPoints = 2 };
+        SetupAttempt(exam, "submitted", answer);
+
+        await _service.ReviewAnswerAsync(7, 70, 2, 1.5m, null, false, Professor);
+
+        Assert.Null(answer.ReviewedAt);
+        Assert.Equal(1.5m, answer.ReviewedPoints);
+    }
+
+    [Fact]
+    public async Task ReviewAnswer_InProgress_Throws()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam, "in_progress");
+        var ex = await Assert.ThrowsAsync<ExamReviewException>(
+            () => _service.ReviewAnswerAsync(7, 70, 2, 1m, null, true, Professor));
+        Assert.Equal("attempt_in_progress", ex.Code);
+    }
+
+    [Fact]
+    public async Task ReviewAnswer_Approved_Throws()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        var attempt = SetupAttempt(exam);
+        attempt.ReviewStatus = "approved";
+        var ex = await Assert.ThrowsAsync<ExamReviewException>(
+            () => _service.ReviewAnswerAsync(7, 70, 2, 1m, null, true, Professor));
+        Assert.Equal("attempt_approved", ex.Code);
+    }
+
+    [Fact]
+    public async Task Approve_MissingChecks_RefusesWithCount()
+    {
+        var exam = ExamOf(CourseWith(), Mc(1, 1), Open(2, 2));
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam, "submitted",
+            new ExamAnswer { QuestionId = 1, SelectedOptionIndex = 0, ReviewedPoints = 1, ReviewedAt = DateTime.UtcNow });
+
+        var ex = await Assert.ThrowsAsync<ExamReviewException>(() => _service.ApproveAttemptAsync(7, 70, null, Professor));
+        Assert.Equal("review_incomplete", ex.Code);
+        Assert.Equal(1, ex.Missing);
+    }
+
+    [Fact]
+    public async Task Approve_AllChecked_SumsProfessorPointsAndAudits()
+    {
+        var exam = ExamOf(CourseWith(), Mc(1, 1), Open(2, 2));
+        SetupExam(exam, hasAttempts: true);
+        var attempt = SetupAttempt(exam, "expired",
+            new ExamAnswer { QuestionId = 1, SelectedOptionIndex = 1, AutoPoints = 0, ReviewedPoints = 1, ReviewedAt = DateTime.UtcNow },
+            new ExamAnswer { QuestionId = 2, TextAnswer = "x", ReviewedPoints = 1.5m, ReviewedAt = DateTime.UtcNow });
+
+        var review = await _service.ApproveAttemptAsync(7, 70, " Bom trabalho ", Professor);
+
+        Assert.Equal("approved", attempt.ReviewStatus);
+        Assert.Equal(2.5m, attempt.FinalScore);
+        Assert.Equal(3m, attempt.MaxScore);
+        Assert.Equal("Bom trabalho", attempt.ReviewerComment);
+        Assert.Equal(2, attempt.ApprovedByUserId);
+        Assert.Null(attempt.ReleasedAt);
+        Assert.Equal("Ana Prof", review.ApprovedByName);
+        _audit.Verify(a => a.LogAsync(2, "prof", 10, "ApproveExamAttempt", "ExamAttempt", 70, "P1",
+            It.IsAny<Dictionary<string, (object?, object?)>>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Reopen_ReleasedAttempt_HidesGradeAgain()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        var attempt = SetupAttempt(exam);
+        attempt.ReviewStatus = "approved";
+        attempt.ApprovedAt = DateTime.UtcNow;
+        attempt.ReleasedAt = DateTime.UtcNow;
+
+        await _service.ReopenAttemptAsync(7, 70, Professor);
+
+        Assert.Equal("pending", attempt.ReviewStatus);
+        Assert.Null(attempt.ReleasedAt);
+        Assert.Null(attempt.ApprovedAt);
+    }
+
+    [Fact]
+    public async Task Release_OnlyApprovedAndUnreleased()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        var approved = new ExamAttempt { Id = 1, ExamId = 7, ReviewStatus = "approved", QuestionOrderJson = "[]" };
+        var pending = new ExamAttempt { Id = 2, ExamId = 7, ReviewStatus = "pending", QuestionOrderJson = "[]" };
+        var already = new ExamAttempt { Id = 3, ExamId = 7, ReviewStatus = "approved", ReleasedAt = DateTime.UtcNow.AddDays(-1), QuestionOrderJson = "[]" };
+        _repo.Setup(r => r.GetAttemptsWithStudentAsync(7)).ReturnsAsync(new List<ExamAttempt> { approved, pending, already });
+
+        var released = await _service.ReleaseAsync(7, null, Professor);
+
+        Assert.Equal(1, released);
+        Assert.NotNull(approved.ReleasedAt);
+        Assert.Null(pending.ReleasedAt);
+    }
+
+    [Fact]
+    public async Task Release_NamedPendingAttempt_Refused()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        _repo.Setup(r => r.GetAttemptsWithStudentAsync(7)).ReturnsAsync(new List<ExamAttempt>
+        {
+            new() { Id = 2, ExamId = 7, ReviewStatus = "pending", QuestionOrderJson = "[]" },
+        });
+        var ex = await Assert.ThrowsAsync<ExamReviewException>(() => _service.ReleaseAsync(7, new List<int> { 2 }, Professor));
+        Assert.Equal("attempt_not_approved", ex.Code);
     }
 
     [Fact]

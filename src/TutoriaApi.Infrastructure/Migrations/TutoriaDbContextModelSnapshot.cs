@@ -1534,6 +1534,17 @@ namespace TutoriaApi.Infrastructure.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("AiDraftAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("AiDraftCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("AiDraftJson")
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("AnsweredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1554,6 +1565,19 @@ namespace TutoriaApi.Infrastructure.Migrations
 
                     b.Property<int>("QuestionId")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ReviewedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("ReviewedPoints")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)");
+
+                    b.Property<string>("ReviewerComment")
+                        .HasColumnType("text");
 
                     b.Property<int?>("SelectedOptionIndex")
                         .HasColumnType("integer");
@@ -1584,6 +1608,12 @@ namespace TutoriaApi.Infrastructure.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ApprovedByUserId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("AttemptNumber")
                         .HasColumnType("integer");
 
@@ -1610,8 +1640,16 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Property<int>("ExamId")
                         .HasColumnType("integer");
 
+                    b.Property<decimal?>("FinalScore")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal?>("MaxScore")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
 
                     b.Property<int?>("ModuleId")
                         .HasColumnType("integer");
@@ -1621,6 +1659,22 @@ namespace TutoriaApi.Infrastructure.Migrations
 
                     b.Property<string>("QuestionOrderJson")
                         .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ReleasedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("pending");
+
+                    b.Property<string>("ReviewerComment")
                         .HasColumnType("text");
 
                     b.Property<string>("SessionNonce")
@@ -1658,6 +1712,8 @@ namespace TutoriaApi.Infrastructure.Migrations
 
                     b.ToTable("ExamAttempts", null, t =>
                         {
+                            t.HasCheckConstraint("CK_ExamAttempts_ReviewStatus", "\"ReviewStatus\" IN ('pending','approved')");
+
                             t.HasCheckConstraint("CK_ExamAttempts_Status", "\"Status\" IN ('in_progress','submitted','expired')");
                         });
                 });
@@ -1737,6 +1793,12 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnType("numeric(6,2)");
 
                     b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SentToBankAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("SentToBankQuizId")
                         .HasColumnType("integer");
 
                     b.Property<int?>("SourceQuizId")

@@ -15,6 +15,9 @@ public class BankQuizRow
     public string CorrectAnswer { get; set; } = "A";
 }
 
+/// <summary>Attempt counts of an exam (default = all zero).</summary>
+public readonly record struct ExamAttemptCounts(int Attempts, int Submitted, int Approved = 0, int Released = 0);
+
 /// <summary>A student of a course with what the PIN screen needs.</summary>
 public class ExamRosterRow
 {
@@ -30,7 +33,7 @@ public interface IExamRepository : IRepository<Exam>
     Task<List<Exam>> GetByCourseAsync(int courseId);
     /// <summary>Exam (not deleted) with Course.University, Module and Questions.</summary>
     Task<Exam?> GetDetailAsync(int id);
-    Task<Dictionary<int, (int Attempts, int Submitted)>> GetAttemptCountsAsync(IReadOnlyCollection<int> examIds);
+    Task<Dictionary<int, ExamAttemptCounts>> GetAttemptCountsAsync(IReadOnlyCollection<int> examIds);
     Task<bool> HasAttemptsAsync(int examId);
     Task<ExamQuestion> AddQuestionAsync(ExamQuestion question);
     Task AddQuestionsAsync(IEnumerable<ExamQuestion> questions);
@@ -39,6 +42,12 @@ public interface IExamRepository : IRepository<Exam>
     Task<List<BankQuizRow>> GetBankQuizzesAsync(int courseId);
     Task<List<ExamAttempt>> GetAttemptsWithStudentAsync(int examId);
     Task<List<ExamIntegrityEvent>> GetIntegrityEventsAsync(IReadOnlyCollection<int> attemptIds);
+    /// <summary>Attempt of the exam with Student and Answers (tracked).</summary>
+    Task<ExamAttempt?> GetAttemptForReviewAsync(int examId, int attemptId);
+    /// <summary>Per attempt: how many answers the professor checked.</summary>
+    Task<Dictionary<int, int>> GetReviewedCountsAsync(IReadOnlyCollection<int> attemptIds);
+    Task<Dictionary<int, string>> GetUserNamesAsync(IReadOnlyCollection<int> userIds);
+    void AddAnswer(ExamAnswer answer);
     Task<Dictionary<int, string?>> GetMatriculasAsync(int universityId, IReadOnlyCollection<int> userIds);
 
     Task<List<ExamRosterRow>> GetRosterAsync(int courseId, int universityId);

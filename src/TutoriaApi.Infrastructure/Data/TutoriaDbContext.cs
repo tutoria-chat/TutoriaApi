@@ -1543,6 +1543,10 @@ public class TutoriaDbContext : DbContext
             entity.HasOne(e => e.Student).WithMany().HasForeignKey(e => e.StudentId)
                 .HasPrincipalKey(u => u.UserId).OnDelete(DeleteBehavior.Cascade);
             entity.HasCheckConstraint("CK_ExamAttempts_Status", "\"Status\" IN ('in_progress','submitted','expired')");
+            entity.Property(e => e.ReviewStatus).HasMaxLength(20).IsRequired().HasDefaultValue(TutoriaApi.Core.Utilities.ExamRules.ReviewPending);
+            entity.Property(e => e.FinalScore).HasPrecision(7, 2);
+            entity.Property(e => e.MaxScore).HasPrecision(7, 2);
+            entity.HasCheckConstraint("CK_ExamAttempts_ReviewStatus", "\"ReviewStatus\" IN ('pending','approved')");
         });
 
         modelBuilder.Entity<ExamAnswer>(entity =>
@@ -1550,6 +1554,8 @@ public class TutoriaDbContext : DbContext
             entity.ToTable("ExamAnswers");
             entity.HasKey(e => e.Id);
             entity.Property(e => e.AutoPoints).HasPrecision(6, 2);
+            entity.Property(e => e.ReviewedPoints).HasPrecision(6, 2);
+            entity.Property(e => e.AiDraftCount).HasDefaultValue(0);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()");
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()");
             entity.HasIndex(e => new { e.AttemptId, e.QuestionId }).IsUnique();

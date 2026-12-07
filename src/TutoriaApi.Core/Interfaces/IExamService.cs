@@ -29,6 +29,19 @@ public class ExamBankMatchException : Exception
     }
 }
 
+/// <summary>A review step can't happen in the attempt's current state (409 with a code).</summary>
+public class ExamReviewException : Exception
+{
+    public string Code { get; }
+    public int? Missing { get; }
+
+    public ExamReviewException(string code, string message, int? missing = null) : base(message)
+    {
+        Code = code;
+        Missing = missing;
+    }
+}
+
 public record ExamSettingsInput(
     int? ModuleId, string Title, string? Instructions, string AvailabilityMode,
     DateTime? OpensAt, DateTime? ClosesAt, int? TimeLimitMinutes, int MaxAttempts,
@@ -38,14 +51,26 @@ public record ExamQuestionInput(
     string Type, string Text, decimal Points, List<string>? Options, int? CorrectOptionIndex,
     string? ExpectedAnswer, bool AcknowledgeBankMatch);
 
-public record ExamListEntry(Exam Exam, int Attempts, int Submitted, string Status);
+public record ExamListEntry(Exam Exam, int Attempts, int Submitted, string Status, int Approved = 0, int Released = 0);
 
-public record ExamDetailResult(Exam Exam, int Attempts, int Submitted, string Status, Dictionary<int, string> BankMatchTexts);
+public record ExamDetailResult(Exam Exam, int Attempts, int Submitted, string Status, Dictionary<int, string> BankMatchTexts,
+    int Approved = 0, int Released = 0);
 
 public record ExamAttemptRow(ExamAttempt Attempt, string StudentName, string? Matricula, IntegritySummaryView Integrity, string EffectiveStatus);
 
 /// <summary>Integrity counts + the "worth a look" flag (Core.Utilities.IntegritySummary + IsFlagged).</summary>
 public record IntegritySummaryView(Utilities.IntegritySummary Summary, bool Flagged);
+
+/// <summary>One question of an attempt under review, in the exam's order; Answer null = left blank (no row yet).</summary>
+public record ExamReviewItem(ExamQuestion Question, ExamAnswer? Answer);
+
+public record ExamAttemptReview(
+    Exam Exam, ExamAttempt Attempt, string StudentName, string? Matricula, IntegritySummaryView Integrity,
+    string EffectiveStatus, List<ExamIntegrityEvent> Events, List<ExamReviewItem> Items,
+    string? ApprovedByName, string? ReleasedByName);
+
+/// <summary>Review progress of one attempt (results table).</summary>
+public record ExamReviewProgress(int Reviewed, int Total);
 
 public record ExamPinRosterEntry(int StudentId, string Name, string? Matricula, string? Email, bool HasPin, DateTime? IssuedAt, DateTime? LockedUntil);
 
@@ -68,6 +93,15 @@ public interface IExamService
     Task<List<ExamQuestion>> ImportFromBankAsync(int examId, List<int> quizIds, decimal? points, bool acknowledgeBankMatch, User currentUser);
 
     Task<List<ExamAttemptRow>> GetAttemptsAsync(int examId, User currentUser);
+    Task<Dictionary<int, ExamReviewProgress>> GetReviewProgressAsync(Exam exam, IReadOnlyCollection<ExamAttempt> attempts);
+
+    // ---- human review (phase 2) ----
+    Task<ExamAttemptReview> GetAttemptReviewAsync(int examId, int attemptId, User currentUser);
+    Task<ExamReviewItem> ReviewAnswerAsync(int examId, int attemptId, int questionId, decimal? points, string? comment,
+        bool reviewed, User currentUser);
+    Task<ExamAttemptReview> ApproveAttemptAsync(int examId, int attemptId, string? comment, User currentUser);
+    Task<ExamAttemptReview> ReopenAttemptAsync(int examId, int attemptId, User currentUser);
+    Task<int> ReleaseAsync(int examId, List<int>? attemptIds, User currentUser);
 
     Task<List<ExamPinRosterEntry>> GetPinRosterAsync(int courseId, User currentUser);
     Task<List<ExamPinIssued>> GeneratePinsAsync(int courseId, List<int>? studentIds, bool regenerate, bool sendEmail, User currentUser);

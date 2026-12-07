@@ -27,7 +27,7 @@ public class ExamRepository : Repository<Exam>, IExamRepository
             .Include(e => e.Questions)
             .FirstOrDefaultAsync(e => e.Id == id && e.DeletedAt == null);
 
-    public async Task<Dictionary<int, (int Attempts, int Submitted)>> GetAttemptCountsAsync(IReadOnlyCollection<int> examIds)
+    public async Task<Dictionary<int, ExamAttemptCounts>> GetAttemptCountsAsync(IReadOnlyCollection<int> examIds)
     {
         if (examIds.Count == 0) return new();
         var rows = await _context.ExamAttempts
@@ -38,9 +38,11 @@ public class ExamRepository : Repository<Exam>, IExamRepository
                 ExamId = g.Key,
                 Attempts = g.Count(),
                 Submitted = g.Count(a => a.Status != "in_progress"),
+                Approved = g.Count(a => a.ReviewStatus == "approved"),
+                Released = g.Count(a => a.ReleasedAt != null),
             })
             .ToListAsync();
-        return rows.ToDictionary(r => r.ExamId, r => (r.Attempts, r.Submitted));
+        return rows.ToDictionary(r => r.ExamId, r => new ExamAttemptCounts(r.Attempts, r.Submitted, r.Approved, r.Released));
     }
 
     public Task<bool> HasAttemptsAsync(int examId)
@@ -93,6 +95,35 @@ public class ExamRepository : Repository<Exam>, IExamRepository
         if (attemptIds.Count == 0) return new();
         return await _context.ExamIntegrityEvents.Where(e => attemptIds.Contains(e.AttemptId)).ToListAsync();
     }
+
+    public Task<ExamAttempt?> GetAttemptForReviewAsync(int examId, int attemptId)
+        => _context.ExamAttempts
+            .Include(a => a.Student)
+            .Include(a => a.Answers)
+            .FirstOrDefaultAsync(a => a.Id == attemptId && a.ExamId == examId);
+
+    public async Task<Dictionary<int, int>> GetReviewedCountsAsync(IReadOnlyCollection<int> attemptIds)
+    {
+        if (attemptIds.Count == 0) return new();
+        var rows = await _context.ExamAnswers
+            .Where(a => attemptIds.Contains(a.AttemptId) && a.ReviewedAt != null)
+            .GroupBy(a => a.AttemptId)
+            .Select(g => new { AttemptId = g.Key, Count = g.Count() })
+            .ToListAsync();
+        return rows.ToDictionary(r => r.AttemptId, r => r.Count);
+    }
+
+    public async Task<Dictionary<int, string>> GetUserNamesAsync(IReadOnlyCollection<int> userIds)
+    {
+        if (userIds.Count == 0) return new();
+        var rows = await _context.Users
+            .Where(u => userIds.Contains(u.UserId))
+            .Select(u => new { u.UserId, u.FirstName, u.LastName })
+            .ToListAsync();
+        return rows.ToDictionary(r => r.UserId, r => $"{r.FirstName} {r.LastName}".Trim());
+    }
+
+    public void AddAnswer(ExamAnswer answer) => _context.ExamAnswers.Add(answer);
 
     public async Task<Dictionary<int, string?>> GetMatriculasAsync(int universityId, IReadOnlyCollection<int> userIds)
     {

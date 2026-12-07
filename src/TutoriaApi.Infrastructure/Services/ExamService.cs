@@ -43,7 +43,7 @@ public class ExamService : IExamService
         return exams.Select(e =>
         {
             var c = counts.GetValueOrDefault(e.Id);
-            return new ExamListEntry(e, c.Attempts, c.Submitted, ExamRules.Status(e, now));
+            return new ExamListEntry(e, c.Attempts, c.Submitted, ExamRules.Status(e, now), c.Approved, c.Released);
         }).ToList();
     }
 
@@ -238,6 +238,203 @@ public class ExamService : IExamService
         }).ToList();
     }
 
+    public async Task<Dictionary<int, ExamReviewProgress>> GetReviewProgressAsync(Exam exam, IReadOnlyCollection<ExamAttempt> attempts)
+    {
+        var reviewed = await _exams.GetReviewedCountsAsync(attempts.Select(a => a.Id).ToList());
+        return attempts.ToDictionary(a => a.Id,
+            a => new ExamReviewProgress(Math.Min(reviewed.GetValueOrDefault(a.Id), QuestionsOf(exam, a).Count),
+                QuestionsOf(exam, a).Count));
+    }
+
+    // ---------------- human review ----------------
+    // The professor checks every answer ("Conferida", with the points they give), then confirms the
+    // correction (approve) and releases the grade to the student. The assistant (tutoria-api) only
+    // drafts help for open answers; nothing is graded or approved automatically, nothing in bulk
+    // (Resolução CNE/CP 1/2026 Art. 40 §4).
+
+    public async Task<ExamAttemptReview> GetAttemptReviewAsync(int examId, int attemptId, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        var attempt = await _exams.GetAttemptForReviewAsync(examId, attemptId)
+            ?? throw new KeyNotFoundException("Tentativa não encontrada");
+        return await ReviewAsync(exam, attempt);
+    }
+
+    public async Task<ExamReviewItem> ReviewAnswerAsync(int examId, int attemptId, int questionId, decimal? points,
+        string? comment, bool reviewed, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        var attempt = await LoadReviewableAsync(exam, attemptId);
+        if (attempt.ReviewStatus == ExamRules.ReviewApproved)
+            throw new ExamReviewException("attempt_approved", "A correção desta tentativa já foi confirmada. Reabra a correção para alterar.");
+        var question = QuestionsOf(exam, attempt).FirstOrDefault(q => q.Id == questionId)
+            ?? throw new KeyNotFoundException("Questão não encontrada nesta tentativa");
+        if (points != null && (points < 0 || points > question.Points))
+            throw new ArgumentException($"A nota desta questão vai de 0 a {question.Points:0.##}.");
+        if (reviewed && points == null)
+            throw new ArgumentException("Informe a nota antes de marcar a questão como conferida.");
+        comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
+        if (comment is { Length: > 4000 }) throw new ArgumentException("O comentário pode ter no máximo 4000 caracteres.");
+
+        var now = DateTime.UtcNow;
+        var answer = attempt.Answers.FirstOrDefault(a => a.QuestionId == questionId);
+        if (answer == null)
+        {
+            // Left blank: the review still needs a row to keep the professor's points and check.
+            answer = new ExamAnswer
+            {
+                AttemptId = attempt.Id,
+                QuestionId = questionId,
+                AnsweredAt = attempt.SubmittedAt ?? now,
+                CreatedAt = now,
+            };
+            attempt.Answers.Add(answer);
+            _exams.AddAnswer(answer);
+        }
+        answer.ReviewedPoints = points == null ? null : Math.Round(points.Value, 2);
+        answer.ReviewerComment = comment;
+        answer.ReviewedAt = reviewed ? now : null;
+        answer.ReviewedByUserId = reviewed ? currentUser.UserId : null;
+        answer.UpdatedAt = now;
+        await _exams.SaveChangesAsync();
+        return new ExamReviewItem(question, answer);
+    }
+
+    public async Task<ExamAttemptReview> ApproveAttemptAsync(int examId, int attemptId, string? comment, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        var attempt = await LoadReviewableAsync(exam, attemptId);
+        if (attempt.ReviewStatus == ExamRules.ReviewApproved)
+            throw new ExamReviewException("attempt_approved", "A correção desta tentativa já foi confirmada.");
+        var questions = QuestionsOf(exam, attempt);
+        var answers = attempt.Answers.ToDictionary(a => a.QuestionId);
+        var missing = questions.Count(q => !answers.TryGetValue(q.Id, out var a) || a.ReviewedAt == null || a.ReviewedPoints == null);
+        if (missing > 0)
+            throw new ExamReviewException("review_incomplete",
+                missing == 1 ? "Falta conferir 1 questão." : $"Faltam conferir {missing} questões.", missing);
+        comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
+        if (comment is { Length: > 4000 }) throw new ArgumentException("O comentário pode ter no máximo 4000 caracteres.");
+
+        var now = DateTime.UtcNow;
+        attempt.ReviewStatus = ExamRules.ReviewApproved;
+        attempt.FinalScore = questions.Sum(q => answers[q.Id].ReviewedPoints!.Value);
+        attempt.MaxScore = questions.Sum(q => q.Points);
+        attempt.ReviewerComment = comment;
+        attempt.ApprovedAt = now;
+        attempt.ApprovedByUserId = currentUser.UserId;
+        attempt.UpdatedAt = now;
+        await _exams.SaveChangesAsync();
+        await _audit.LogAsync(currentUser.UserId, currentUser.Username, exam.Course.UniversityId, "ApproveExamAttempt",
+            "ExamAttempt", attempt.Id, exam.Title, new()
+            {
+                ["StudentId"] = (null, attempt.StudentId),
+                ["FinalScore"] = (null, attempt.FinalScore),
+                ["MaxScore"] = (null, attempt.MaxScore),
+            });
+        return await ReviewAsync(exam, attempt);
+    }
+
+    public async Task<ExamAttemptReview> ReopenAttemptAsync(int examId, int attemptId, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        var attempt = await _exams.GetAttemptForReviewAsync(examId, attemptId)
+            ?? throw new KeyNotFoundException("Tentativa não encontrada");
+        if (attempt.ReviewStatus != ExamRules.ReviewApproved)
+            throw new ExamReviewException("attempt_not_approved", "Esta correção ainda não foi confirmada.");
+        var wasReleased = attempt.ReleasedAt != null;
+        attempt.ReviewStatus = ExamRules.ReviewPending;
+        attempt.ApprovedAt = null;
+        attempt.ApprovedByUserId = null;
+        attempt.ReleasedAt = null;
+        attempt.ReleasedByUserId = null;
+        attempt.UpdatedAt = DateTime.UtcNow;
+        await _exams.SaveChangesAsync();
+        await _audit.LogAsync(currentUser.UserId, currentUser.Username, exam.Course.UniversityId, "ReopenExamAttempt",
+            "ExamAttempt", attempt.Id, exam.Title, new()
+            {
+                ["StudentId"] = (null, attempt.StudentId),
+                ["WasReleased"] = (wasReleased, false),
+            });
+        return await ReviewAsync(exam, attempt);
+    }
+
+    public async Task<int> ReleaseAsync(int examId, List<int>? attemptIds, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        var attempts = await _exams.GetAttemptsWithStudentAsync(examId);
+        if (attemptIds != null)
+        {
+            var wanted = attemptIds.ToHashSet();
+            if (wanted.Count == 0) throw new ArgumentException("Escolha ao menos uma tentativa.");
+            if (wanted.Any(id => attempts.All(a => a.Id != id)))
+                throw new KeyNotFoundException("Tentativa não encontrada nesta prova");
+            if (attempts.Any(a => wanted.Contains(a.Id) && a.ReviewStatus != ExamRules.ReviewApproved))
+                throw new ExamReviewException("attempt_not_approved", "Só dá para liberar notas de correções confirmadas.");
+            attempts = attempts.Where(a => wanted.Contains(a.Id)).ToList();
+        }
+        // Only corrections the professor confirmed one by one; releasing just publishes them.
+        var toRelease = attempts.Where(a => a.ReviewStatus == ExamRules.ReviewApproved && a.ReleasedAt == null).ToList();
+        if (toRelease.Count == 0) return 0;
+        var now = DateTime.UtcNow;
+        foreach (var a in toRelease)
+        {
+            a.ReleasedAt = now;
+            a.ReleasedByUserId = currentUser.UserId;
+            a.UpdatedAt = now;
+        }
+        await _exams.SaveChangesAsync();
+        await _audit.LogAsync(currentUser.UserId, currentUser.Username, exam.Course.UniversityId, "ReleaseExamGrades",
+            "Exam", exam.Id, exam.Title, new()
+            {
+                ["Released"] = (null, toRelease.Count),
+                ["AttemptIds"] = (null, string.Join(",", toRelease.Select(a => a.Id))),
+            });
+        return toRelease.Count;
+    }
+
+    /// <summary>Questions of an attempt in the exam's own order (so every student is reviewed alike).</summary>
+    private static List<ExamQuestion> QuestionsOf(Exam exam, ExamAttempt attempt)
+    {
+        HashSet<int>? ids = null;
+        try
+        {
+            var order = JsonSerializer.Deserialize<List<int>>(attempt.QuestionOrderJson ?? "[]");
+            if (order is { Count: > 0 }) ids = order.ToHashSet();
+        }
+        catch (JsonException) { }
+        return exam.Questions.Where(q => ids == null || ids.Contains(q.Id)).OrderBy(q => q.Position).ToList();
+    }
+
+    private async Task<ExamAttempt> LoadReviewableAsync(Exam exam, int attemptId)
+    {
+        var attempt = await _exams.GetAttemptForReviewAsync(exam.Id, attemptId)
+            ?? throw new KeyNotFoundException("Tentativa não encontrada");
+        if (ExamRules.EffectiveAttemptStatus(attempt, DateTime.UtcNow) == ExamRules.AttemptInProgress)
+            throw new ExamReviewException("attempt_in_progress", "O aluno ainda está fazendo esta prova.");
+        return attempt;
+    }
+
+    private async Task<ExamAttemptReview> ReviewAsync(Exam exam, ExamAttempt attempt)
+    {
+        var events = await _exams.GetIntegrityEventsAsync(new[] { attempt.Id });
+        var summary = IntegritySummary.From(events);
+        var matricula = (await _exams.GetMatriculasAsync(exam.Course.UniversityId, new[] { attempt.StudentId }))
+            .GetValueOrDefault(attempt.StudentId);
+        var names = await _exams.GetUserNamesAsync(new[] { attempt.ApprovedByUserId, attempt.ReleasedByUserId }
+            .Where(i => i != null).Select(i => i!.Value).Distinct().ToList());
+        var answers = attempt.Answers.ToDictionary(a => a.QuestionId);
+        var items = QuestionsOf(exam, attempt)
+            .Select(q => new ExamReviewItem(q, answers.GetValueOrDefault(q.Id)))
+            .ToList();
+        var name = attempt.Student == null ? $"#{attempt.StudentId}" : $"{attempt.Student.FirstName} {attempt.Student.LastName}".Trim();
+        return new ExamAttemptReview(exam, attempt, name, matricula,
+            new IntegritySummaryView(summary, ExamRules.IsFlagged(summary)),
+            ExamRules.EffectiveAttemptStatus(attempt, DateTime.UtcNow),
+            events.OrderBy(e => e.OccurredAt).ToList(), items,
+            attempt.ApprovedByUserId is { } ab ? names.GetValueOrDefault(ab) : null,
+            attempt.ReleasedByUserId is { } rb ? names.GetValueOrDefault(rb) : null);
+    }
+
     // ---------------- PINs ----------------
 
     public async Task<List<ExamPinRosterEntry>> GetPinRosterAsync(int courseId, User currentUser)
@@ -381,7 +578,8 @@ public class ExamService : IExamService
             foreach (var b in await _exams.GetBankQuizzesAsync(exam.CourseId))
                 if (matchIds.Contains(b.Id)) texts[b.Id] = b.QuestionText;
         }
-        return new ExamDetailResult(exam, counts.Attempts, counts.Submitted, ExamRules.Status(exam, DateTime.UtcNow), texts);
+        return new ExamDetailResult(exam, counts.Attempts, counts.Submitted, ExamRules.Status(exam, DateTime.UtcNow), texts,
+            counts.Approved, counts.Released);
     }
 
     private static bool HasOpen(Exam exam) => exam.Questions.Any(q => q.Type == ExamRules.TypeOpen);

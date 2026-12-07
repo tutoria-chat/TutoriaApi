@@ -49,6 +49,9 @@ public class ExamQuestion : BaseEntity
     public int? SourceQuizId { get; set; }
     /// <summary>Similar practice-bank question found when added; the professor acknowledged the warning.</summary>
     public int? BankMatchQuizId { get; set; }
+    /// <summary>Practice-bank question created from this one after grading (tutoria-api send-to-bank).</summary>
+    public int? SentToBankQuizId { get; set; }
+    public DateTime? SentToBankAt { get; set; }
 }
 
 /// <summary>Per-student exam PIN (BCrypt hash of 6 digits), one per student per university.</summary>
@@ -85,6 +88,20 @@ public class ExamAttempt : BaseEntity
     public string SessionNonce { get; set; } = "";
     public string? ClientInfo { get; set; }
     public DateTime? LastSeenAt { get; set; }
+
+    // ---- human review (phase 2) ----
+    /// <summary>"pending" or "approved" (the professor confirmed the correction after checking every answer).</summary>
+    public string ReviewStatus { get; set; } = Utilities.ExamRules.ReviewPending;
+    /// <summary>Sum of the reviewed points, set when approved.</summary>
+    public decimal? FinalScore { get; set; }
+    public decimal? MaxScore { get; set; }
+    /// <summary>General comment for the student, shown with the released grade.</summary>
+    public string? ReviewerComment { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public int? ApprovedByUserId { get; set; }
+    /// <summary>Set = the student sees the grade in the widget.</summary>
+    public DateTime? ReleasedAt { get; set; }
+    public int? ReleasedByUserId { get; set; }
     public List<ExamAnswer> Answers { get; set; } = new();
 }
 
@@ -98,6 +115,19 @@ public class ExamAnswer : BaseEntity
     public DateTime AnsweredAt { get; set; }
     public bool? IsCorrect { get; set; }
     public decimal? AutoPoints { get; set; }
+
+    // ---- human review (phase 2) ----
+    /// <summary>Points the professor gave (the grade). Null until reviewed.</summary>
+    public decimal? ReviewedPoints { get; set; }
+    /// <summary>Comment for the student on this answer.</summary>
+    public string? ReviewerComment { get; set; }
+    /// <summary>Set = the professor checked this answer ("Conferida").</summary>
+    public DateTime? ReviewedAt { get; set; }
+    public int? ReviewedByUserId { get; set; }
+    /// <summary>Assistant help for open answers (tutoria-api): JSON, a suggestion only, never the grade.</summary>
+    public string? AiDraftJson { get; set; }
+    public DateTime? AiDraftAt { get; set; }
+    public int AiDraftCount { get; set; }
 }
 
 /// <summary>An integrity signal during an attempt. Signals, never verdicts.</summary>
