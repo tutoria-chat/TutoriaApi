@@ -22,6 +22,17 @@ public interface IDynamoDbAnalyticsService
         int limit = 1000);
 
     /// <summary>
+    /// Chat messages of many modules at once. With the Postgres store this is ONE query:
+    /// callers must use it instead of running GetModuleAnalyticsAsync in parallel, which
+    /// shares the scoped DbContext across threads and fails.
+    /// </summary>
+    Task<List<ChatMessageDto>> GetModulesAnalyticsAsync(
+        IReadOnlyCollection<int> moduleIds,
+        DateTime? startDate = null,
+        DateTime? endDate = null,
+        int limitPerModule = 1000);
+
+    /// <summary>
     /// Get all chat messages for a specific student with optional date filtering
     /// </summary>
     Task<List<ChatMessageDto>> GetStudentActivityAsync(

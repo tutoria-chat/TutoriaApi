@@ -78,8 +78,8 @@ public class AnalyticsServiceTranscriptionTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>()))
             .ReturnsAsync(files);
-        _dynamoDbServiceMock.Setup(s => s.GetModuleAnalyticsAsync(
-                It.IsAny<int>(),
+        _dynamoDbServiceMock.Setup(s => s.GetModulesAnalyticsAsync(
+                It.IsAny<IReadOnlyCollection<int>>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<int>()))
@@ -127,8 +127,8 @@ public class AnalyticsServiceTranscriptionTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>()))
             .ReturnsAsync(filteredFiles);
-        _dynamoDbServiceMock.Setup(s => s.GetModuleAnalyticsAsync(
-                It.IsAny<int>(),
+        _dynamoDbServiceMock.Setup(s => s.GetModulesAnalyticsAsync(
+                It.IsAny<IReadOnlyCollection<int>>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<int>()))
@@ -201,8 +201,8 @@ public class AnalyticsServiceTranscriptionTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>()))
             .ReturnsAsync(youtubeFiles);
-        _dynamoDbServiceMock.Setup(s => s.GetModuleAnalyticsAsync(
-                It.IsAny<int>(),
+        _dynamoDbServiceMock.Setup(s => s.GetModulesAnalyticsAsync(
+                It.IsAny<IReadOnlyCollection<int>>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<int>()))
@@ -289,8 +289,8 @@ public class AnalyticsServiceTranscriptionTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>()))
             .ReturnsAsync(completedFiles);
-        _dynamoDbServiceMock.Setup(s => s.GetModuleAnalyticsAsync(
-                It.IsAny<int>(),
+        _dynamoDbServiceMock.Setup(s => s.GetModulesAnalyticsAsync(
+                It.IsAny<IReadOnlyCollection<int>>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<int>()))
@@ -344,8 +344,8 @@ public class AnalyticsServiceTranscriptionTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>()))
             .ReturnsAsync(files);
-        _dynamoDbServiceMock.Setup(s => s.GetModuleAnalyticsAsync(
-                It.IsAny<int>(),
+        _dynamoDbServiceMock.Setup(s => s.GetModulesAnalyticsAsync(
+                It.IsAny<IReadOnlyCollection<int>>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<int>()))
@@ -400,8 +400,8 @@ public class AnalyticsServiceTranscriptionTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>()))
             .ReturnsAsync(files);
-        _dynamoDbServiceMock.Setup(s => s.GetModuleAnalyticsAsync(
-                It.IsAny<int>(),
+        _dynamoDbServiceMock.Setup(s => s.GetModulesAnalyticsAsync(
+                It.IsAny<IReadOnlyCollection<int>>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<int>()))

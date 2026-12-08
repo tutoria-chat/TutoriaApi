@@ -99,6 +99,26 @@ public class DynamoDbAnalyticsService : IDynamoDbAnalyticsService
         }
     }
 
+    public async Task<List<ChatMessageDto>> GetModulesAnalyticsAsync(
+        IReadOnlyCollection<int> moduleIds,
+        DateTime? startDate = null,
+        DateTime? endDate = null,
+        int limitPerModule = 1000)
+    {
+        if (moduleIds.Count == 0) return new List<ChatMessageDto>();
+
+        if (_pg != null)
+        {
+            var ids = moduleIds.Distinct().ToArray();
+            var limit = (int)Math.Min((long)limitPerModule * ids.Length, 500_000);
+            return await PgAsync(PostgresChatHistory.By.Modules, ids, startDate, endDate, limit, bothDates: true);
+        }
+
+        // DynamoDB: one GSI query per module (no shared DbContext involved).
+        var results = await Task.WhenAll(moduleIds.Select(id => GetModuleAnalyticsAsync(id, startDate, endDate, limitPerModule)));
+        return results.SelectMany(r => r).ToList();
+    }
+
     public async Task<List<ChatMessageDto>> GetModuleAnalyticsAsync(
         int moduleId,
         DateTime? startDate = null,

@@ -94,10 +94,7 @@ public class AnalyticsService : IAnalyticsService
             // Get all messages for authorized modules - parallel queries to avoid N+1 problem
             // TODO: Add pagination support to handle high-volume modules (10K+ messages)
             // TODO: Long-term: Implement GetMultipleModulesAnalyticsAsync() for true batch querying
-            var messageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, filters.StartDate, filters.EndDate, limit: 10000));
-            var messageResults = await Task.WhenAll(messageTasks);
-            var allMessages = messageResults.SelectMany(messages => messages).ToList();
+            var allMessages = await _dynamoDbService.GetModulesAnalyticsAsync(moduleIds, filters.StartDate, filters.EndDate, 10000);
 
             // Get AI models for accurate pricing
             Dictionary<string, TutoriaApi.Core.Entities.AIModel> aiModels;
@@ -308,10 +305,7 @@ public class AnalyticsService : IAnalyticsService
             var moduleIds = await GetAuthorizedModuleIdsAsync(userId, userRole, userUniversityId, filters);
 
             // Parallel queries to avoid N+1 problem
-            var messageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, today, tomorrow, limit: 10000));
-            var messageResults = await Task.WhenAll(messageTasks);
-            var allMessages = messageResults.SelectMany(messages => messages).ToList();
+            var allMessages = await _dynamoDbService.GetModulesAnalyticsAsync(moduleIds, today, tomorrow, 10000);
 
             var aiModels = await LoadModelPricingAsync();
 
@@ -374,10 +368,7 @@ public class AnalyticsService : IAnalyticsService
 
             // Parallel queries to avoid N+1 problem
             // TODO: Add pagination support to handle high-volume modules (10K+ messages)
-            var messageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, filters.StartDate, filters.EndDate, limit: 10000));
-            var messageResults = await Task.WhenAll(messageTasks);
-            var allMessages = messageResults.SelectMany(messages => messages).ToList();
+            var allMessages = await _dynamoDbService.GetModulesAnalyticsAsync(moduleIds, filters.StartDate, filters.EndDate, 10000);
 
             var aiModels = await LoadModelPricingAsync();
 
@@ -437,10 +428,7 @@ public class AnalyticsService : IAnalyticsService
             var moduleIds = await GetAuthorizedModuleIdsAsync(userId, userRole, userUniversityId, filters);
 
             // Parallel queries to avoid N+1 problem
-            var messageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, targetDate, nextDay, limit: 10000));
-            var messageResults = await Task.WhenAll(messageTasks);
-            var allMessages = messageResults.SelectMany(messages => messages).ToList();
+            var allMessages = await _dynamoDbService.GetModulesAnalyticsAsync(moduleIds, targetDate, nextDay, 10000);
 
             var hourlyBreakdown = allMessages
                 .GroupBy(m => DateTimeOffset.FromUnixTimeMilliseconds(m.Timestamp).Hour)
@@ -495,10 +483,7 @@ public class AnalyticsService : IAnalyticsService
 
             // Parallel queries to avoid N+1 problem
             // TODO: Add pagination support to handle high-volume modules (10K+ messages)
-            var messageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, filters.StartDate, filters.EndDate));
-            var messageResults = await Task.WhenAll(messageTasks);
-            var allMessages = messageResults.SelectMany(messages => messages).ToList();
+            var allMessages = await _dynamoDbService.GetModulesAnalyticsAsync(moduleIds, filters.StartDate, filters.EndDate);
 
             var topStudents = allMessages
                 .Where(m => m.StudentId > 0)
@@ -549,10 +534,7 @@ public class AnalyticsService : IAnalyticsService
 
             // Parallel queries to avoid N+1 problem
             // TODO: Add pagination support to handle high-volume modules (10K+ messages)
-            var messageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, filters.StartDate, filters.EndDate));
-            var messageResults = await Task.WhenAll(messageTasks);
-            var allMessages = messageResults.SelectMany(messages => messages).ToList();
+            var allMessages = await _dynamoDbService.GetModulesAnalyticsAsync(moduleIds, filters.StartDate, filters.EndDate);
 
             var conversationGroups = allMessages.GroupBy(m => m.ConversationId).ToList();
             var conversationLengths = conversationGroups.Select(g => g.Count()).OrderBy(c => c).ToList();
@@ -621,10 +603,7 @@ public class AnalyticsService : IAnalyticsService
 
             // Parallel queries to avoid N+1 problem
             // TODO: Add pagination support to handle high-volume modules (10K+ messages)
-            var messageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, filters.StartDate, filters.EndDate));
-            var messageResults = await Task.WhenAll(messageTasks);
-            var allMessages = messageResults.SelectMany(messages => messages).ToList();
+            var allMessages = await _dynamoDbService.GetModulesAnalyticsAsync(moduleIds, filters.StartDate, filters.EndDate);
 
             var responseTimes = allMessages
                 .Where(m => m.ResponseTime.HasValue)
@@ -831,10 +810,7 @@ public class AnalyticsService : IAnalyticsService
             var moduleIds = await GetAuthorizedModuleIdsAsync(userId, userRole, userUniversityId, analyticsFilters);
 
             // Parallel queries to avoid N+1 problem
-            var messageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, startDate, endDate, limit: 10000));
-            var messageResults = await Task.WhenAll(messageTasks);
-            var allMessages = messageResults.SelectMany(messages => messages).ToList();
+            var allMessages = await _dynamoDbService.GetModulesAnalyticsAsync(moduleIds, startDate, endDate, 10000);
 
             var aiModels = await LoadModelPricingAsync();
 
@@ -844,10 +820,7 @@ public class AnalyticsService : IAnalyticsService
             var previousEnd = startDate;
 
             // Parallel queries for previous period to avoid N+1 problem
-            var previousMessageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, previousStart, previousEnd, limit: 10000));
-            var previousMessageResults = await Task.WhenAll(previousMessageTasks);
-            var previousMessages = previousMessageResults.SelectMany(messages => messages).ToList();
+            var previousMessages = await _dynamoDbService.GetModulesAnalyticsAsync(moduleIds, previousStart, previousEnd, 10000);
 
             // Calculate growth rates
             var messageGrowth = CalculateGrowthPercentage(previousMessages.Count, allMessages.Count);
@@ -946,10 +919,7 @@ public class AnalyticsService : IAnalyticsService
 
             // Parallel queries to avoid N+1 problem
             // TODO: Add pagination support to handle high-volume modules (10K+ messages)
-            var messageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, filters.StartDate, filters.EndDate));
-            var messageResults = await Task.WhenAll(messageTasks);
-            var allMessages = messageResults.SelectMany(messages => messages).ToList();
+            var allMessages = await _dynamoDbService.GetModulesAnalyticsAsync(moduleIds, filters.StartDate, filters.EndDate);
 
             // Group similar questions using fuzzy matching
             var questionGroups = GroupSimilarQuestionsFuzzy(allMessages, similarityThreshold: 75, minOccurrences: 1)

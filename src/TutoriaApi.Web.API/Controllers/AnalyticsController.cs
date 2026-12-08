@@ -552,19 +552,15 @@ public class AnalyticsController : ControllerBase
                 UniversityId = universityId
             };
 
-            // Execute all 4 analytics calls in parallel to optimize performance
-            // Use Task.WhenAll for proper parallel execution
-            var summaryTask = _analyticsService.GetDashboardSummaryAsync(userId, userRole, userUniversityId, dashboardFilters);
-            var trendsTask = _analyticsService.GetUsageTrendsAsync(userId, userRole, userUniversityId, filters);
-            var todayUsageTask = _analyticsService.GetTodayUsageStatsAsync(userId, userRole, userUniversityId, filters);
-            var todayCostTask = _analyticsService.GetTodayCostAsync(userId, userRole, userUniversityId, filters);
-
-            await Task.WhenAll(summaryTask, trendsTask, todayUsageTask, todayCostTask);
-
-            var summary = await summaryTask;
-            var trends = await trendsTask;
-            var todayUsage = await todayUsageTask;
-            var todayCost = await todayCostTask;
+            // One after another: they share this request's DbContext, which can't run two
+            // queries at once (in parallel they failed and the dashboard showed zeros).
+            var summary = await _analyticsService.GetDashboardSummaryAsync(userId, userRole, userUniversityId, dashboardFilters);
+            var trends = await _analyticsService.GetUsageTrendsAsync(userId, userRole, userUniversityId, filters);
+            var todayUsage = await _analyticsService.GetTodayUsageStatsAsync(userId, userRole, userUniversityId, filters);
+            // Costs are Tutoria's own data: only super admins get them.
+            var todayCost = TutoriaApi.Infrastructure.Services.AnalyticsService.CanSeeCosts(userRole)
+                ? await _analyticsService.GetTodayCostAsync(userId, userRole, userUniversityId, filters)
+                : new TodayCostDto { Date = DateTime.UtcNow.Date };
 
             var response = new UnifiedDashboardResponseDto
             {

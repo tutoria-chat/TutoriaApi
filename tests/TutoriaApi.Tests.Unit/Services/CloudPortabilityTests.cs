@@ -129,6 +129,8 @@ public class CloudPortabilityTests
         Assert.Contains("\"ExpiresAt\" > now()", sql);
         Assert.Contains("ORDER BY \"Ts\" DESC", sql);
         Assert.DoesNotContain("@key", PostgresChatHistory.Sql(null, false, false));
+        // Many modules in ONE query (parallel per-module reads shared the DbContext and failed).
+        Assert.Contains("\"ModuleId\" = ANY(@key)", PostgresChatHistory.Sql(PostgresChatHistory.By.Modules, true, true));
     }
 
     private static readonly string[] SharedTables = { "ChatHistory", "QuizAttemptAnswers", "WorkerJobs" };

@@ -16,7 +16,7 @@ public class PostgresChatHistory
         "\"InputTokens\", \"OutputTokens\", \"CachedTokens\"";
 
     /// <summary>Which column a query filters on (the DynamoDB key or GSI it replaces).</summary>
-    public enum By { Conversation, Module, Student, Provider }
+    public enum By { Conversation, Module, Student, Provider, Modules }
 
     private readonly TutoriaDbContext _db;
 
@@ -32,6 +32,7 @@ public class PostgresChatHistory
             {
                 By.Conversation => "\"ConversationId\" = @key",
                 By.Module => "\"ModuleId\" = @key",
+                By.Modules => "\"ModuleId\" = ANY(@key)",
                 By.Student => "\"StudentId\" = @key",
                 _ => "\"Provider\" = @key",
             });
