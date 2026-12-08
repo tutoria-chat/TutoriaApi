@@ -10,7 +10,30 @@ public record GradingModeState(
     string EffectiveMode,
     DateTime? ChangedAt,
     int? ChangedByUserId,
-    string? ContractRef);
+    string? ContractRef,
+    bool EducationInstitution = false,
+    bool GuardedScore = false,
+    ScoreAttestationView? Attestation = null);
+
+/// <summary>
+/// What a MEC institution attests before score mode (Resolução CNE/CP 1/2026 high-risk safeguards).
+/// Every item must be true; the signatory is the person at the institution who answers for it.
+/// </summary>
+public record ScoreAttestation(
+    string SignatoryName,
+    string SignatoryRole,
+    bool ImpactAssessment,
+    bool DataProtectionReport,
+    bool StudentsInformed,
+    bool ContestChannel,
+    bool HumanDecision)
+{
+    public bool IsComplete =>
+        !string.IsNullOrWhiteSpace(SignatoryName) && !string.IsNullOrWhiteSpace(SignatoryRole)
+        && ImpactAssessment && DataProtectionReport && StudentsInformed && ContestChannel && HumanDecision;
+}
+
+public record ScoreAttestationView(ScoreAttestation Attestation, DateTime AttestedAt, int? AttestedByUserId);
 
 /// <summary>
 /// Reads and changes an institution's grading mode (see <see cref="Utilities.GradingModes"/>).
@@ -27,7 +50,7 @@ public interface IGradingModeService
     /// combination (score on a non-corporate institution, or score without a contract ref).
     /// </summary>
     Task<GradingModeState> SetAsync(int universityId, string institutionType, string gradingMode,
-        string? contractRef, User currentUser);
+        string? contractRef, User currentUser, ScoreAttestation? attestation = null);
 
     /// <summary>
     /// What the Moodle plugin should do for this institution. <paramref name="institutionKey"/>

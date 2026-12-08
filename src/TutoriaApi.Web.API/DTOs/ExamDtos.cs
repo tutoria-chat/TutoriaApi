@@ -38,6 +38,8 @@ public class ExamDetailDto : ExamListItemDto
     public string? Instructions { get; set; }
     public bool ShuffleQuestions { get; set; }
     public bool ShuffleOptions { get; set; }
+    /// <summary>"feedback", "score" (corporate) or "guarded_score" (MEC institution: read first, suggestion only).</summary>
+    public string AssistantMode { get; set; } = "feedback";
     public List<ExamQuestionDto> Questions { get; set; } = new();
 }
 
@@ -149,6 +151,7 @@ public class ExamAttemptSummaryDto
     public decimal? MaxScore { get; set; }
     public DateTime? ApprovedAt { get; set; }
     public DateTime? ReleasedAt { get; set; }
+    public int OpenAppeals { get; set; }
 }
 
 public class ExamIntegrityEventDto
@@ -180,6 +183,11 @@ public class ExamAnswerReviewDto
     public DateTime? AiDraftAt { get; set; }
     public int AiDraftCount { get; set; }
     public int AiDraftsLeft { get; set; }
+    /// <summary>Guarded score: when the professor confirmed reading the whole answer.</summary>
+    public DateTime? AnswerReadAt { get; set; }
+    public decimal? SuggestedPoints { get; set; }
+    /// <summary>"accepted" or "changed" once ticked, when there was a suggestion.</summary>
+    public string? SuggestionDecision { get; set; }
 }
 
 public class ExamReviewQuestionDto
@@ -234,6 +242,52 @@ public class ExamAnswerReviewRequest
     [MaxLength(4000)] public string? Comment { get; set; }
     /// <summary>True = "Conferida" (requires points); false = unchecked.</summary>
     public bool Reviewed { get; set; }
+    /// <summary>True = "Li a resposta inteira" (guarded score; recorded once).</summary>
+    public bool AnswerRead { get; set; }
+}
+
+public class ExamAssistantReportRowDto
+{
+    public int QuestionId { get; set; }
+    public int Position { get; set; }
+    public int Suggestions { get; set; }
+    public int Accepted { get; set; }
+    public int Changed { get; set; }
+    public int Raised { get; set; }
+    public int Lowered { get; set; }
+    public decimal AvgAbsDifference { get; set; }
+}
+
+public class ExamAssistantReportDto
+{
+    public int Suggestions { get; set; }
+    public int Accepted { get; set; }
+    public int Changed { get; set; }
+    public int Raised { get; set; }
+    public int Lowered { get; set; }
+    public decimal AvgAbsDifference { get; set; }
+    public List<ExamAssistantReportRowDto> Questions { get; set; } = new();
+}
+
+public class ExamAppealDto
+{
+    public int Id { get; set; }
+    public int AttemptId { get; set; }
+    public int StudentId { get; set; }
+    public string StudentName { get; set; } = "";
+    public string? Matricula { get; set; }
+    public int? QuestionId { get; set; }
+    public int? QuestionPosition { get; set; }
+    public string Message { get; set; } = "";
+    public string Status { get; set; } = "open";
+    public string? Response { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? RespondedAt { get; set; }
+}
+
+public class ExamAppealRespondRequest
+{
+    [Required, MaxLength(4000)] public string Response { get; set; } = "";
 }
 
 public class ExamApproveRequest

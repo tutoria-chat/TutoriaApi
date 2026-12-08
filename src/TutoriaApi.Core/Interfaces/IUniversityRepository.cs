@@ -28,6 +28,8 @@ public interface IUniversityRepository : IRepository<University>
 
     /// <summary>Direct SQL update of the grading-mode fields (one statement, so the
     /// DB check constraint sees type and mode together).</summary>
+    /// <summary>Stores a MEC institution's score-mode safeguards attestation (JSON + when/who).</summary>
+    Task<int> SetScoreAttestationAsync(int id, string attestationJson, int attestedByUserId, DateTime attestedAt);
     Task<int> SetGradingModeAsync(int id, string institutionType, string gradingMode,
         string? contractRef, int changedByUserId, DateTime changedAt);
 }

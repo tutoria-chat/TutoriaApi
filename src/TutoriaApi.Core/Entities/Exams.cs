@@ -130,6 +130,34 @@ public class ExamAnswer : BaseEntity
     public string? AiDraftJson { get; set; }
     public DateTime? AiDraftAt { get; set; }
     public int AiDraftCount { get; set; }
+
+    // ---- guarded score (MEC institution in score mode) ----
+    /// <summary>The professor confirmed reading the whole answer ("Li a resposta inteira"); required
+    /// before the assistant's suggestion is shown and before ticking an open answer.</summary>
+    public DateTime? AnswerReadAt { get; set; }
+    public int? AnswerReadByUserId { get; set; }
+    /// <summary>Grade the assistant suggested (snapshot written by tutoria-api with the draft).</summary>
+    public decimal? SuggestedPoints { get; set; }
+    /// <summary>"accepted" (final = suggestion) or "changed", set when the professor ticks; audit + bias monitoring.</summary>
+    public string? SuggestionDecision { get; set; }
+}
+
+/// <summary>A student's contestation of a released correction (high-risk safeguard: channel to contest).</summary>
+public class ExamGradeAppeal
+{
+    public int Id { get; set; }
+    public int AttemptId { get; set; }
+    public ExamAttempt Attempt { get; set; } = null!;
+    public int StudentId { get; set; }
+    /// <summary>Null = about the whole correction.</summary>
+    public int? QuestionId { get; set; }
+    public required string Message { get; set; }
+    /// <summary>"open" or "answered".</summary>
+    public string Status { get; set; } = Utilities.ExamRules.AppealOpen;
+    public string? Response { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? RespondedAt { get; set; }
+    public int? RespondedByUserId { get; set; }
 }
 
 /// <summary>An integrity signal during an attempt. Signals, never verdicts.</summary>

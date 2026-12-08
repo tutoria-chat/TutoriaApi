@@ -72,6 +72,15 @@ public record ExamAttemptReview(
 /// <summary>Review progress of one attempt (results table).</summary>
 public record ExamReviewProgress(int Reviewed, int Total);
 
+/// <summary>How often the professor kept or changed the assistant's suggested grade (bias/agreement monitoring).</summary>
+public record ExamAssistantReportRow(int QuestionId, int Position, int Suggestions, int Accepted, int Changed,
+    int Raised, int Lowered, decimal AvgAbsDifference);
+
+public record ExamAssistantReport(int Suggestions, int Accepted, int Changed, int Raised, int Lowered,
+    decimal AvgAbsDifference, List<ExamAssistantReportRow> Questions);
+
+public record ExamAppealView(ExamGradeAppeal Appeal, string StudentName, string? Matricula, int? QuestionPosition);
+
 public record ExamPinRosterEntry(int StudentId, string Name, string? Matricula, string? Email, bool HasPin, DateTime? IssuedAt, DateTime? LockedUntil);
 
 public record ExamPinIssued(int StudentId, string Name, string? Matricula, string? Email, string Pin, bool Emailed);
@@ -98,7 +107,11 @@ public interface IExamService
     // ---- human review (phase 2) ----
     Task<ExamAttemptReview> GetAttemptReviewAsync(int examId, int attemptId, User currentUser);
     Task<ExamReviewItem> ReviewAnswerAsync(int examId, int attemptId, int questionId, decimal? points, string? comment,
-        bool reviewed, User currentUser);
+        bool reviewed, User currentUser, bool answerRead = false);
+    Task<ExamAssistantReport> GetAssistantReportAsync(int examId, User currentUser);
+    Task<List<ExamAppealView>> GetAppealsAsync(int examId, User currentUser);
+    Task<ExamAppealView> RespondAppealAsync(int examId, int appealId, string response, User currentUser);
+    Task<Dictionary<int, int>> GetOpenAppealCountsAsync(IReadOnlyCollection<int> attemptIds);
     Task<ExamAttemptReview> ApproveAttemptAsync(int examId, int attemptId, string? comment, User currentUser);
     Task<ExamAttemptReview> ReopenAttemptAsync(int examId, int attemptId, User currentUser);
     Task<int> ReleaseAsync(int examId, List<int>? attemptIds, User currentUser);

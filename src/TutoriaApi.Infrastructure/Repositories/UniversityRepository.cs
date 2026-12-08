@@ -131,6 +131,14 @@ public class UniversityRepository : Repository<University>, IUniversityRepositor
                 .SetProperty(u => u.DailyChatMessageLimit, dailyChatMessageLimit));
     }
 
+    public async Task<int> SetScoreAttestationAsync(int id, string attestationJson, int attestedByUserId, DateTime attestedAt)
+        => await _context.Universities
+            .Where(u => u.Id == id)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.ScoreAttestationJson, attestationJson)
+                .SetProperty(u => u.ScoreAttestedByUserId, attestedByUserId)
+                .SetProperty(u => u.ScoreAttestedAt, attestedAt));
+
     public async Task<int> SetGradingModeAsync(int id, string institutionType, string gradingMode,
         string? contractRef, int changedByUserId, DateTime changedAt)
     {

@@ -125,6 +125,34 @@ public class ExamRepository : Repository<Exam>, IExamRepository
 
     public void AddAnswer(ExamAnswer answer) => _context.ExamAnswers.Add(answer);
 
+    public async Task<List<ExamAnswer>> GetAnswersOfExamAsync(int examId)
+        => await _context.ExamAnswers.AsNoTracking()
+            .Where(a => _context.ExamAttempts.Any(t => t.Id == a.AttemptId && t.ExamId == examId))
+            .ToListAsync();
+
+    public async Task<List<ExamGradeAppeal>> GetAppealsAsync(int examId)
+        => await _context.ExamGradeAppeals
+            .Include(a => a.Attempt).ThenInclude(t => t.Student)
+            .Where(a => a.Attempt.ExamId == examId)
+            .OrderBy(a => a.Status == "answered").ThenByDescending(a => a.CreatedAt)
+            .ToListAsync();
+
+    public Task<ExamGradeAppeal?> GetAppealAsync(int examId, int appealId)
+        => _context.ExamGradeAppeals
+            .Include(a => a.Attempt).ThenInclude(t => t.Student)
+            .FirstOrDefaultAsync(a => a.Id == appealId && a.Attempt.ExamId == examId);
+
+    public async Task<Dictionary<int, int>> GetOpenAppealCountsAsync(IReadOnlyCollection<int> attemptIds)
+    {
+        if (attemptIds.Count == 0) return new();
+        var rows = await _context.ExamGradeAppeals
+            .Where(a => attemptIds.Contains(a.AttemptId) && a.Status == "open")
+            .GroupBy(a => a.AttemptId)
+            .Select(g => new { AttemptId = g.Key, Count = g.Count() })
+            .ToListAsync();
+        return rows.ToDictionary(r => r.AttemptId, r => r.Count);
+    }
+
     public async Task<Dictionary<int, string?>> GetMatriculasAsync(int universityId, IReadOnlyCollection<int> userIds)
     {
         if (userIds.Count == 0) return new();

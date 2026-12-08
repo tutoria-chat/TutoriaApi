@@ -264,7 +264,7 @@ public class ExamService : IExamService
     }
 
     public async Task<ExamReviewItem> ReviewAnswerAsync(int examId, int attemptId, int questionId, decimal? points,
-        string? comment, bool reviewed, User currentUser)
+        string? comment, bool reviewed, User currentUser, bool answerRead = false)
     {
         var exam = await LoadAsync(examId, currentUser);
         var attempt = await LoadReviewableAsync(exam, attemptId);
@@ -294,10 +294,24 @@ public class ExamService : IExamService
             attempt.Answers.Add(answer);
             _exams.AddAnswer(answer);
         }
+        if (answerRead && answer.AnswerReadAt == null)
+        {
+            answer.AnswerReadAt = now;
+            answer.AnswerReadByUserId = currentUser.UserId;
+        }
+        // Guarded score (MEC institution): an open answer is ticked only after the professor
+        // confirmed reading it whole — the suggestion is never a shortcut (CNE/CP 1/2026 Art. 40 §4).
+        if (reviewed && question.Type == ExamRules.TypeOpen && answer.AnswerReadAt == null
+            && ExamRules.AssistantMode(exam.Course.University) == ExamRules.AssistantGuardedScore)
+            throw new ExamReviewException("read_first", "Confirme que leu a resposta inteira antes de marcar como conferida.");
+
         answer.ReviewedPoints = points == null ? null : Math.Round(points.Value, 2);
         answer.ReviewerComment = comment;
         answer.ReviewedAt = reviewed ? now : null;
         answer.ReviewedByUserId = reviewed ? currentUser.UserId : null;
+        answer.SuggestionDecision = reviewed && answer.SuggestedPoints != null && answer.ReviewedPoints != null
+            ? (answer.ReviewedPoints == answer.SuggestedPoints ? ExamRules.SuggestionAccepted : ExamRules.SuggestionChanged)
+            : null;
         answer.UpdatedAt = now;
         await _exams.SaveChangesAsync();
         return new ExamReviewItem(question, answer);
@@ -393,6 +407,73 @@ public class ExamService : IExamService
                 ["AttemptIds"] = (null, string.Join(",", toRelease.Select(a => a.Id))),
             });
         return toRelease.Count;
+    }
+
+    public async Task<ExamAssistantReport> GetAssistantReportAsync(int examId, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        var positions = exam.Questions.ToDictionary(q => q.Id, q => q.Position);
+        var decided = (await _exams.GetAnswersOfExamAsync(examId))
+            .Where(a => a.SuggestedPoints != null && a.ReviewedAt != null && a.ReviewedPoints != null)
+            .ToList();
+        ExamAssistantReportRow Row(int questionId, List<ExamAnswer> list) => new(
+            questionId, positions.GetValueOrDefault(questionId),
+            list.Count,
+            list.Count(a => a.ReviewedPoints == a.SuggestedPoints),
+            list.Count(a => a.ReviewedPoints != a.SuggestedPoints),
+            list.Count(a => a.ReviewedPoints > a.SuggestedPoints),
+            list.Count(a => a.ReviewedPoints < a.SuggestedPoints),
+            list.Count == 0 ? 0 : Math.Round(list.Average(a => Math.Abs(a.ReviewedPoints!.Value - a.SuggestedPoints!.Value)), 2));
+        var rows = decided.GroupBy(a => a.QuestionId).Select(g => Row(g.Key, g.ToList()))
+            .OrderBy(r => r.Position).ToList();
+        var all = Row(0, decided);
+        return new ExamAssistantReport(all.Suggestions, all.Accepted, all.Changed, all.Raised, all.Lowered,
+            all.AvgAbsDifference, rows);
+    }
+
+    public async Task<List<ExamAppealView>> GetAppealsAsync(int examId, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        var appeals = await _exams.GetAppealsAsync(examId);
+        var matriculas = await _exams.GetMatriculasAsync(exam.Course.UniversityId,
+            appeals.Select(a => a.StudentId).Distinct().ToList());
+        return appeals.Select(a => ToAppealView(exam, a, matriculas.GetValueOrDefault(a.StudentId))).ToList();
+    }
+
+    public async Task<ExamAppealView> RespondAppealAsync(int examId, int appealId, string response, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        response = (response ?? "").Trim();
+        if (response.Length == 0) throw new ArgumentException("Escreva a resposta para o aluno.");
+        if (response.Length > 4000) throw new ArgumentException("A resposta pode ter no máximo 4000 caracteres.");
+        var appeal = await _exams.GetAppealAsync(examId, appealId)
+            ?? throw new KeyNotFoundException("Contestação não encontrada");
+        var now = DateTime.UtcNow;
+        appeal.Response = response;
+        appeal.Status = ExamRules.AppealAnswered;
+        appeal.RespondedAt = now;
+        appeal.RespondedByUserId = currentUser.UserId;
+        await _exams.SaveChangesAsync();
+        await _audit.LogAsync(currentUser.UserId, currentUser.Username, exam.Course.UniversityId, "RespondExamAppeal",
+            "ExamGradeAppeal", appeal.Id, exam.Title, new()
+            {
+                ["AttemptId"] = (null, appeal.AttemptId),
+                ["StudentId"] = (null, appeal.StudentId),
+            });
+        var matricula = (await _exams.GetMatriculasAsync(exam.Course.UniversityId, new[] { appeal.StudentId }))
+            .GetValueOrDefault(appeal.StudentId);
+        return ToAppealView(exam, appeal, matricula);
+    }
+
+    public Task<Dictionary<int, int>> GetOpenAppealCountsAsync(IReadOnlyCollection<int> attemptIds)
+        => _exams.GetOpenAppealCountsAsync(attemptIds);
+
+    private static ExamAppealView ToAppealView(Exam exam, ExamGradeAppeal a, string? matricula)
+    {
+        var student = a.Attempt?.Student;
+        var name = student == null ? $"#{a.StudentId}" : $"{student.FirstName} {student.LastName}".Trim();
+        int? position = a.QuestionId == null ? null : exam.Questions.FirstOrDefault(q => q.Id == a.QuestionId)?.Position;
+        return new ExamAppealView(a, name, matricula, position);
     }
 
     /// <summary>Questions of an attempt in the exam's own order (so every student is reviewed alike).</summary>

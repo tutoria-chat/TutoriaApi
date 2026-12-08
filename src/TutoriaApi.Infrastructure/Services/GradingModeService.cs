@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using TutoriaApi.Core.Constants;
 using TutoriaApi.Core.Entities;
@@ -31,7 +32,7 @@ public class GradingModeService : IGradingModeService
     }
 
     public async Task<GradingModeState> SetAsync(int universityId, string institutionType, string gradingMode,
-        string? contractRef, User currentUser)
+        string? contractRef, User currentUser, ScoreAttestation? attestation = null)
     {
         RequireSuperAdmin(currentUser);
 
@@ -43,9 +44,16 @@ public class GradingModeService : IGradingModeService
             throw new ArgumentException("Unknown institution type");
         if (!GradingModes.IsValidMode(gradingMode))
             throw new ArgumentException("Unknown grading mode");
-        if (!GradingModes.IsAllowedCombination(institutionType, gradingMode))
+        // MEC institution + score = guarded score: the institution attests the CNE/CP 1/2026
+        // high-risk safeguards every time it is switched on.
+        var needsAttestation = gradingMode == GradingModes.Score && institutionType != GradingModes.InstitutionCorporate;
+        if (needsAttestation && attestation is not { IsComplete: true })
             throw new ArgumentException(
-                "Score mode is only allowed for corporate institutions (outside the MEC system)");
+                "Score mode at a MEC institution needs the institution's safeguards attestation: signatory name and role, and every item confirmed");
+        if (attestation != null && (attestation.SignatoryName.Length > 200 || attestation.SignatoryRole.Length > 200))
+            throw new ArgumentException("Signatory name and role cannot exceed 200 characters");
+        if (!GradingModes.IsAllowedCombination(institutionType, gradingMode, needsAttestation))
+            throw new ArgumentException("Unsupported grading mode for this institution");
         if (gradingMode == GradingModes.Score && contractRef == null)
             throw new ArgumentException("Score mode needs a contract reference");
         if (contractRef is { Length: > 255 })
@@ -58,6 +66,21 @@ public class GradingModeService : IGradingModeService
         var oldMode = university.GradingMode;
         var oldContract = university.GradingModeContractRef;
         var now = DateTime.UtcNow;
+
+        string? attestationJson = null;
+        if (needsAttestation)
+        {
+            attestationJson = JsonSerializer.Serialize(attestation with
+            {
+                SignatoryName = attestation!.SignatoryName.Trim(),
+                SignatoryRole = attestation.SignatoryRole.Trim(),
+            });
+            // Stored first: the database refuses score at a MEC institution without it.
+            await _universityRepository.SetScoreAttestationAsync(universityId, attestationJson, currentUser.UserId, now);
+            university.ScoreAttestationJson = attestationJson;
+            university.ScoreAttestedAt = now;
+            university.ScoreAttestedByUserId = currentUser.UserId;
+        }
 
         await _universityRepository.SetGradingModeAsync(
             universityId, institutionType, gradingMode, contractRef, currentUser.UserId, now);
@@ -75,6 +98,7 @@ public class GradingModeService : IGradingModeService
                 ["InstitutionType"] = (oldType, institutionType),
                 ["GradingMode"] = (oldMode, gradingMode),
                 ["GradingModeContractRef"] = (oldContract, contractRef),
+                ["ScoreAttestation"] = (null, attestationJson),
             });
 
         _logger.LogWarning(
@@ -109,5 +133,19 @@ public class GradingModeService : IGradingModeService
         GradingModes.Effective(u, trustedCaller),
         u.GradingModeChangedAt,
         u.GradingModeChangedByUserId,
-        u.GradingModeContractRef);
+        u.GradingModeContractRef,
+        GradingModes.IsEducation(u),
+        GradingModes.IsGuardedScore(u, trustedCaller),
+        ReadAttestation(u));
+
+    private static ScoreAttestationView? ReadAttestation(University u)
+    {
+        if (u.ScoreAttestedAt == null || string.IsNullOrWhiteSpace(u.ScoreAttestationJson)) return null;
+        try
+        {
+            var a = JsonSerializer.Deserialize<ScoreAttestation>(u.ScoreAttestationJson!);
+            return a == null ? null : new ScoreAttestationView(a, u.ScoreAttestedAt.Value, u.ScoreAttestedByUserId);
+        }
+        catch (JsonException) { return null; }
+    }
 }

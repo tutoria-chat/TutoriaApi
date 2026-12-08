@@ -328,8 +328,8 @@ public class UniversitiesController : ControllerBase
 
     /// <summary>
     /// Change the institution's grading-assistant mode (super_admin, audit-logged).
-    /// Score mode (AI-suggested grades) is only accepted for corporate institutions
-    /// outside the MEC system, with a contract reference — never for universities.
+    /// Score mode (AI-suggested grades) needs a contract reference; at a MEC institution it also
+    /// needs the institution's safeguards attestation and runs as "guarded score".
     /// </summary>
     [HttpPut("{id}/grading-mode")]
     [Authorize(Policy = "SuperAdminOnly")]
@@ -340,7 +340,12 @@ public class UniversitiesController : ControllerBase
         {
             var state = await _gradingModeService.SetAsync(
                 id, request.InstitutionType, request.GradingMode, request.ContractRef,
-                _currentUserService.GetCurrentUser());
+                _currentUserService.GetCurrentUser(),
+                request.Attestation == null ? null : new ScoreAttestation(
+                    request.Attestation.SignatoryName ?? "", request.Attestation.SignatoryRole ?? "",
+                    request.Attestation.ImpactAssessment, request.Attestation.DataProtectionReport,
+                    request.Attestation.StudentsInformed, request.Attestation.ContestChannel,
+                    request.Attestation.HumanDecision));
             return Ok(ToResponse(state));
         }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
@@ -361,6 +366,20 @@ public class UniversitiesController : ControllerBase
         ChangedAt = s.ChangedAt,
         ChangedByUserId = s.ChangedByUserId,
         ContractRef = s.ContractRef,
+        EducationInstitution = s.EducationInstitution,
+        GuardedScore = s.GuardedScore,
+        Attestation = s.Attestation == null ? null : new ScoreAttestationDto
+        {
+            SignatoryName = s.Attestation.Attestation.SignatoryName,
+            SignatoryRole = s.Attestation.Attestation.SignatoryRole,
+            ImpactAssessment = s.Attestation.Attestation.ImpactAssessment,
+            DataProtectionReport = s.Attestation.Attestation.DataProtectionReport,
+            StudentsInformed = s.Attestation.Attestation.StudentsInformed,
+            ContestChannel = s.Attestation.Attestation.ContestChannel,
+            HumanDecision = s.Attestation.Attestation.HumanDecision,
+            AttestedAt = s.Attestation.AttestedAt,
+            AttestedByUserId = s.Attestation.AttestedByUserId,
+        },
     };
 
     /// <summary>Get the institution's trusted web addresses (CORS allowlist).</summary>

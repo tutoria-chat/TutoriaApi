@@ -1548,6 +1548,12 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Property<string>("AiDraftJson")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("AnswerReadAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("AnswerReadByUserId")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("AnsweredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1584,6 +1590,14 @@ namespace TutoriaApi.Infrastructure.Migrations
 
                     b.Property<int?>("SelectedOptionIndex")
                         .HasColumnType("integer");
+
+                    b.Property<decimal?>("SuggestedPoints")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)");
+
+                    b.Property<string>("SuggestionDecision")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<string>("TextAnswer")
                         .HasColumnType("text");
@@ -1718,6 +1732,60 @@ namespace TutoriaApi.Infrastructure.Migrations
                             t.HasCheckConstraint("CK_ExamAttempts_ReviewStatus", "\"ReviewStatus\" IN ('pending','approved')");
 
                             t.HasCheckConstraint("CK_ExamAttempts_Status", "\"Status\" IN ('in_progress','submitted','expired')");
+                        });
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.ExamGradeAppeal", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AttemptId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int?>("QuestionId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("RespondedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("RespondedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Response")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("open");
+
+                    b.Property<int>("StudentId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttemptId", "Status");
+
+                    b.ToTable("ExamGradeAppeals", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExamGradeAppeals_Status", "\"Status\" IN ('open','answered')");
                         });
                 });
 
@@ -4709,6 +4777,18 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Property<string>("PostalCode")
                         .HasColumnType("text");
 
+                    b.Property<string>("ScoreAttestationJson")
+                        .HasColumnType("text")
+                        .HasColumnName("ScoreAttestationJson");
+
+                    b.Property<DateTime?>("ScoreAttestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ScoreAttestedAt");
+
+                    b.Property<int?>("ScoreAttestedByUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("ScoreAttestedByUserId");
+
                     b.Property<string>("State")
                         .HasColumnType("text");
 
@@ -4752,7 +4832,7 @@ namespace TutoriaApi.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_Universities_DailyChatMessageLimit", "\"DailyChatMessageLimit\" BETWEEN 1 AND 1000");
 
-                            t.HasCheckConstraint("CK_Universities_GradingMode", "\"GradingMode\" = 'feedback' OR (\"GradingMode\" = 'score' AND \"InstitutionType\" = 'corporate')");
+                            t.HasCheckConstraint("CK_Universities_GradingMode", "\"GradingMode\" = 'feedback' OR (\"GradingMode\" = 'score' AND (\"InstitutionType\" = 'corporate' OR \"ScoreAttestedAt\" IS NOT NULL))");
 
                             t.HasCheckConstraint("CK_Universities_GradingReanalysisLimits", "\"GradingDailyReanalysisLimit\" >= 1 AND \"GradingTotalReanalysisLimit\" >= 1");
 
@@ -5533,6 +5613,17 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Navigation("Exam");
 
                     b.Navigation("Student");
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.ExamGradeAppeal", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.ExamAttempt", "Attempt")
+                        .WithMany()
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Attempt");
                 });
 
             modelBuilder.Entity("TutoriaApi.Core.Entities.ExamIntegrityEvent", b =>

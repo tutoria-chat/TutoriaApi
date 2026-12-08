@@ -79,6 +79,16 @@ public class University : BaseEntity
     public int? GradingModeChangedByUserId { get; set; }
     public string? GradingModeContractRef { get; set; }
 
+    /// <summary>
+    /// MEC institutions may use score mode only after the institution attests the high-risk
+    /// safeguards of Resolução CNE/CP 1/2026 (impact assessment, RIPD, students informed,
+    /// contest channel, professor decides every grade). JSON of the attestation; set with
+    /// ScoreAttestedAt by a super admin. See <see cref="Utilities.GradingModes"/>.
+    /// </summary>
+    public string? ScoreAttestationJson { get; set; }
+    public DateTime? ScoreAttestedAt { get; set; }
+    public int? ScoreAttestedByUserId { get; set; }
+
     // Navigation properties
     public UniversityPersonalization? Personalization { get; set; }
     public ICollection<Course> Courses { get; set; } = new List<Course>();

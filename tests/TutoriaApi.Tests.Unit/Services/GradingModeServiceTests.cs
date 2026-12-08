@@ -39,11 +39,25 @@ public class GradingModeServiceTests
     [InlineData("corporate", "score", true, "score")]
     [InlineData("corporate", "score", false, "feedback")]   // legacy shared key
     [InlineData("corporate", "feedback", true, "feedback")]
-    [InlineData("university", "score", true, "feedback")]   // can't happen in DB, still refused
+    [InlineData("university", "score", true, "feedback")]   // no attestation: can't happen in DB, still refused
     [InlineData("university", "feedback", true, "feedback")]
     public void Effective_OnlyCorporateScoreWithTrustedCaller_Scores(string type, string mode, bool trusted, string expected)
     {
         Assert.Equal(expected, GradingModes.Effective(Uni(type, mode), trusted));
+    }
+
+    [Fact]
+    public void Effective_AttestedUniversity_IsGuardedScore()
+    {
+        var uni = Uni("university", "score");
+        uni.ScoreAttestedAt = DateTime.UtcNow;
+        Assert.Equal(GradingModes.Score, GradingModes.Effective(uni, true));
+        Assert.Equal(GradingModes.Feedback, GradingModes.Effective(uni, false)); // legacy key never scores
+        Assert.True(GradingModes.IsGuardedScore(uni, true));
+        Assert.False(GradingModes.IsGuardedScore(Uni("corporate", "score"), true));
+        Assert.Equal(ExamRules.AssistantGuardedScore, ExamRules.AssistantMode(uni));
+        Assert.Equal(ExamRules.AssistantScore, ExamRules.AssistantMode(Uni("corporate", "score")));
+        Assert.Equal(ExamRules.AssistantFeedback, ExamRules.AssistantMode(Uni("university", "feedback")));
     }
 
     [Fact]
@@ -62,6 +76,10 @@ public class GradingModeServiceTests
         Assert.Equal(allowed, GradingModes.IsAllowedCombination(type, mode));
     }
 
+    [Fact]
+    public void IsAllowedCombination_AttestedUniversityMayScore()
+        => Assert.True(GradingModes.IsAllowedCombination("university", "score", attested: true));
+
     // ── SetAsync ─────────────────────────────────────────────────────────────
 
     [Fact]
@@ -78,9 +96,53 @@ public class GradingModeServiceTests
     {
         var ex = await Assert.ThrowsAsync<ArgumentException>(
             () => _service.SetAsync(10, "university", "score", "Contrato 1", SuperAdmin));
-        Assert.Contains("corporate", ex.Message);
+        Assert.Contains("attestation", ex.Message);
         _universities.Verify(r => r.SetGradingModeAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    private static ScoreAttestation FullAttestation() =>
+        new("Maria Reitora", "Pró-reitora de graduação", true, true, true, true, true);
+
+    [Fact]
+    public async Task SetAsync_ScoreOnUniversity_IncompleteAttestation_IsRefused()
+    {
+        var partial = FullAttestation() with { ContestChannel = false };
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => _service.SetAsync(10, "university", "score", "Contrato 1", SuperAdmin, partial));
+        _universities.Verify(r => r.SetScoreAttestationAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int>(),
+            It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SetAsync_ScoreOnUniversity_WithAttestation_StoresItFirstAndIsGuarded()
+    {
+        _universities.Setup(r => r.GetByIdAsync(10)).ReturnsAsync(Uni());
+        var order = new List<string>();
+        _universities.Setup(r => r.SetScoreAttestationAsync(10, It.IsAny<string>(), 1, It.IsAny<DateTime>()))
+            .Callback(() => order.Add("attestation")).ReturnsAsync(1);
+        _universities.Setup(r => r.SetGradingModeAsync(10, "university", "score", "Contrato 1", 1, It.IsAny<DateTime>()))
+            .Callback(() => order.Add("mode")).ReturnsAsync(1);
+
+        var state = await _service.SetAsync(10, "university", "score", "Contrato 1", SuperAdmin, FullAttestation());
+
+        Assert.Equal(new[] { "attestation", "mode" }, order);
+        Assert.Equal("score", state.EffectiveMode);
+        Assert.True(state.EducationInstitution);
+        Assert.True(state.GuardedScore);
+        Assert.Equal("Maria Reitora", state.Attestation!.Attestation.SignatoryName);
+        _audit.Verify(a => a.LogAsync(1, "root", 10, "UpdateGradingMode", "University", 10, It.IsAny<string?>(),
+            It.Is<Dictionary<string, (object?, object?)>>(c => c.ContainsKey("ScoreAttestation"))), Times.Once);
+    }
+
+    [Fact]
+    public async Task SetAsync_CorporateScore_NeedsNoAttestation()
+    {
+        _universities.Setup(r => r.GetByIdAsync(10)).ReturnsAsync(Uni("corporate"));
+        var state = await _service.SetAsync(10, "corporate", "score", "Contrato 1", SuperAdmin);
+        Assert.False(state.GuardedScore);
+        _universities.Verify(r => r.SetScoreAttestationAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int>(),
+            It.IsAny<DateTime>()), Times.Never);
     }
 
     [Fact]

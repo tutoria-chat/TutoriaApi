@@ -847,6 +847,20 @@ students who sign up and log in themselves:
   `GET api/external/grading/{universityId}/config`. The worker re-checks the university before scoring and writes
   `ModelUsed`/`PromptVersion`. Deploy this API migration before the worker and the plugin.
 
+### Score mode at MEC institutions ("guarded score")
+- Resolução CNE/CP 1/2026: AI pre-correction is high risk, allowed only as preparation for the professor's own
+  correction; whole-answer reading, no bulk validation/tacit approval (Art. 40 §1 X, §4; Art. 41 IX).
+- A "university" may use score only with `University.ScoreAttestedAt` (+ `ScoreAttestationJson`): super admin records
+  the institution's attestation (signatory, impact assessment, RIPD, students informed, contest channel, professor
+  decides) in `PUT api/universities/{id}/grading-mode`. DB check `CK_Universities_GradingMode` allows score for
+  corporate OR attested. `GradingModes.IsGuardedScore` = effective score at a non-corporate institution.
+- Every client must, in guarded score: read before suggestion, never pre-fill the grade, confirm each answer by hand.
+  Config for the Moodle plugin returns `educationInstitution`/`guardedScore`; Provas detail returns
+  `assistantMode` (feedback | score | guarded_score). Corporate score stays the quick flow.
+- Provas: `ExamAnswer.AnswerReadAt` (409 `read_first` before ticking an open answer), `SuggestedPoints` (written by
+  tutoria-api) and `SuggestionDecision`; `api/exams/{id}/assistant-report` (agreement/bias monitoring);
+  `ExamGradeAppeals` (students contest released corrections in the widget; `api/exams/{id}/appeals`, respond).
+
 ### AI grading re-analysis limits + grading-only module
 - `GradingLimitService` fingerprints every answer of an external grading payload (SHA-256 of attempt id, slot,
   answer text → `GradingAnswerFingerprints`, unique per course+quiz). A job that re-sends any known answer is a

@@ -295,6 +295,23 @@ public class GradingModeUpdateRequest
     /// <summary>The signed contract that allows score mode (required for score).</summary>
     [MaxLength(255)]
     public string? ContractRef { get; set; }
+
+    /// <summary>Required for score mode at a MEC institution ("university").</summary>
+    public ScoreAttestationDto? Attestation { get; set; }
+}
+
+/// <summary>A MEC institution's safeguards for score mode (Resolução CNE/CP 1/2026).</summary>
+public class ScoreAttestationDto
+{
+    [MaxLength(200)] public string SignatoryName { get; set; } = "";
+    [MaxLength(200)] public string SignatoryRole { get; set; } = "";
+    public bool ImpactAssessment { get; set; }
+    public bool DataProtectionReport { get; set; }
+    public bool StudentsInformed { get; set; }
+    public bool ContestChannel { get; set; }
+    public bool HumanDecision { get; set; }
+    public DateTime? AttestedAt { get; set; }
+    public int? AttestedByUserId { get; set; }
 }
 
 public class GradingModeResponse
@@ -305,4 +322,8 @@ public class GradingModeResponse
     public DateTime? ChangedAt { get; set; }
     public int? ChangedByUserId { get; set; }
     public string? ContractRef { get; set; }
+    public bool EducationInstitution { get; set; }
+    /// <summary>Score at a MEC institution: suggestion only, read first, confirm each answer.</summary>
+    public bool GuardedScore { get; set; }
+    public ScoreAttestationDto? Attestation { get; set; }
 }

@@ -119,6 +119,7 @@ public class ExamsController : ControllerBase
             var progress = detail == null
                 ? new Dictionary<int, ExamReviewProgress>()
                 : await _exams.GetReviewProgressAsync(detail.Exam, rows.Select(r => r.Attempt).ToList());
+            var appeals = await _exams.GetOpenAppealCountsAsync(rows.Select(r => r.Attempt.Id).ToList());
             return Ok(rows.Select(r => new ExamAttemptSummaryDto
             {
                 Id = r.Attempt.Id,
@@ -154,6 +155,7 @@ public class ExamsController : ControllerBase
                 MaxScore = r.Attempt.MaxScore,
                 ApprovedAt = r.Attempt.ApprovedAt,
                 ReleasedAt = r.Attempt.ReleasedAt,
+                OpenAppeals = appeals.GetValueOrDefault(r.Attempt.Id),
             }).ToList());
         });
 
@@ -168,7 +170,7 @@ public class ExamsController : ControllerBase
         => Run(async user =>
         {
             var item = await _exams.ReviewAnswerAsync(id, attemptId, questionId, request.Points, request.Comment,
-                request.Reviewed, user);
+                request.Reviewed, user, request.AnswerRead);
             return Ok(MapReviewQuestion(item));
         });
 
@@ -179,6 +181,33 @@ public class ExamsController : ControllerBase
     [HttpPost("{id:int}/attempts/{attemptId:int}/reopen")]
     public Task<IActionResult> Reopen(int id, int attemptId)
         => Run(async user => Ok(MapReview(await _exams.ReopenAttemptAsync(id, attemptId, user))));
+
+    /// <summary>How often professors kept or changed the assistant's suggested grade (bias/agreement monitoring).</summary>
+    [HttpGet("{id:int}/assistant-report")]
+    public Task<IActionResult> AssistantReport(int id)
+        => Run(async user =>
+        {
+            var r = await _exams.GetAssistantReportAsync(id, user);
+            return Ok(new ExamAssistantReportDto
+            {
+                Suggestions = r.Suggestions, Accepted = r.Accepted, Changed = r.Changed,
+                Raised = r.Raised, Lowered = r.Lowered, AvgAbsDifference = r.AvgAbsDifference,
+                Questions = r.Questions.Select(q => new ExamAssistantReportRowDto
+                {
+                    QuestionId = q.QuestionId, Position = q.Position, Suggestions = q.Suggestions,
+                    Accepted = q.Accepted, Changed = q.Changed, Raised = q.Raised, Lowered = q.Lowered,
+                    AvgAbsDifference = q.AvgAbsDifference,
+                }).ToList(),
+            });
+        });
+
+    [HttpGet("{id:int}/appeals")]
+    public Task<IActionResult> Appeals(int id)
+        => Run(async user => Ok((await _exams.GetAppealsAsync(id, user)).Select(MapAppeal).ToList()));
+
+    [HttpPost("{id:int}/appeals/{appealId:int}/respond")]
+    public Task<IActionResult> RespondAppeal(int id, int appealId, [FromBody] ExamAppealRespondRequest request)
+        => Run(async user => Ok(MapAppeal(await _exams.RespondAppealAsync(id, appealId, request.Response, user))));
 
     [HttpPost("{id:int}/release")]
     public Task<IActionResult> Release(int id, [FromBody] ExamReleaseRequest? request)
@@ -328,6 +357,7 @@ public class ExamsController : ControllerBase
         dto.Instructions = d.Exam.Instructions;
         dto.ShuffleQuestions = d.Exam.ShuffleQuestions;
         dto.ShuffleOptions = d.Exam.ShuffleOptions;
+        dto.AssistantMode = ExamRules.AssistantMode(d.Exam.Course?.University);
         dto.Questions = d.Exam.Questions.OrderBy(q => q.Position).Select(q => MapQuestion(q, d.BankMatchTexts)).ToList();
         return dto;
     }
@@ -415,6 +445,22 @@ public class ExamsController : ControllerBase
         };
     }
 
+    private static ExamAppealDto MapAppeal(ExamAppealView v) => new()
+    {
+        Id = v.Appeal.Id,
+        AttemptId = v.Appeal.AttemptId,
+        StudentId = v.Appeal.StudentId,
+        StudentName = v.StudentName,
+        Matricula = v.Matricula,
+        QuestionId = v.Appeal.QuestionId,
+        QuestionPosition = v.QuestionPosition,
+        Message = v.Appeal.Message,
+        Status = v.Appeal.Status,
+        Response = v.Appeal.Response,
+        CreatedAt = v.Appeal.CreatedAt,
+        RespondedAt = v.Appeal.RespondedAt,
+    };
+
     private static ExamReviewQuestionDto MapReviewQuestion(ExamReviewItem item)
     {
         var q = item.Question;
@@ -458,6 +504,9 @@ public class ExamsController : ControllerBase
                 AiDraftAt = ans?.AiDraftAt,
                 AiDraftCount = ans?.AiDraftCount ?? 0,
                 AiDraftsLeft = Math.Max(0, ExamRules.MaxAiDraftsPerAnswer - (ans?.AiDraftCount ?? 0)),
+                AnswerReadAt = ans?.AnswerReadAt,
+                SuggestedPoints = ans?.SuggestedPoints,
+                SuggestionDecision = ans?.SuggestionDecision,
             },
         };
     }

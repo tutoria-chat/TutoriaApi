@@ -728,6 +728,106 @@ public class ExamServiceTests
         Assert.Equal("attempt_approved", ex.Code);
     }
 
+    private static Course GuardedCourse()
+    {
+        var c = CourseWith();
+        c.University!.GradingMode = "score";
+        c.University.ScoreAttestedAt = DateTime.UtcNow;
+        return c;
+    }
+
+    [Fact]
+    public async Task ReviewAnswer_GuardedScore_OpenAnswerNeedsReadFirst()
+    {
+        var exam = ExamOf(GuardedCourse(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam, "submitted", new ExamAnswer { QuestionId = 2, TextAnswer = "x", SuggestedPoints = 1.5m });
+        var ex = await Assert.ThrowsAsync<ExamReviewException>(
+            () => _service.ReviewAnswerAsync(7, 70, 2, 2m, null, true, Professor));
+        Assert.Equal("read_first", ex.Code);
+    }
+
+    [Fact]
+    public async Task ReviewAnswer_GuardedScore_ReadThenTick_RecordsDecision()
+    {
+        var exam = ExamOf(GuardedCourse(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        var answer = new ExamAnswer { QuestionId = 2, TextAnswer = "x", SuggestedPoints = 1.5m };
+        SetupAttempt(exam, "submitted", answer);
+
+        await _service.ReviewAnswerAsync(7, 70, 2, null, null, false, Professor, answerRead: true);
+        Assert.NotNull(answer.AnswerReadAt);
+        Assert.Equal(2, answer.AnswerReadByUserId);
+
+        await _service.ReviewAnswerAsync(7, 70, 2, 1.5m, null, true, Professor);
+        Assert.Equal("accepted", answer.SuggestionDecision);
+
+        await _service.ReviewAnswerAsync(7, 70, 2, 2m, null, true, Professor);
+        Assert.Equal("changed", answer.SuggestionDecision);
+    }
+
+    [Fact]
+    public async Task ReviewAnswer_CorporateScore_NoReadGate()
+    {
+        var course = CourseWith();
+        course.University!.InstitutionType = "corporate";
+        course.University.GradingMode = "score";
+        var exam = ExamOf(course, Open(2));
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam, "submitted", new ExamAnswer { QuestionId = 2, TextAnswer = "x", SuggestedPoints = 2m });
+        var item = await _service.ReviewAnswerAsync(7, 70, 2, 2m, null, true, Professor);
+        Assert.Equal("accepted", item.Answer!.SuggestionDecision);
+    }
+
+    [Fact]
+    public async Task AssistantReport_CountsAcceptedAndChanged()
+    {
+        var exam = ExamOf(GuardedCourse(), Open(2, 1), Open(3, 2));
+        SetupExam(exam, hasAttempts: true);
+        var now = DateTime.UtcNow;
+        _repo.Setup(r => r.GetAnswersOfExamAsync(7)).ReturnsAsync(new List<ExamAnswer>
+        {
+            new() { QuestionId = 2, SuggestedPoints = 2, ReviewedPoints = 2, ReviewedAt = now },
+            new() { QuestionId = 2, SuggestedPoints = 2, ReviewedPoints = 1, ReviewedAt = now },
+            new() { QuestionId = 3, SuggestedPoints = 1, ReviewedPoints = 2, ReviewedAt = now },
+            new() { QuestionId = 3, SuggestedPoints = 1, ReviewedPoints = null, ReviewedAt = null }, // not decided yet
+        });
+
+        var r = await _service.GetAssistantReportAsync(7, Professor);
+
+        Assert.Equal(3, r.Suggestions);
+        Assert.Equal(1, r.Accepted);
+        Assert.Equal(2, r.Changed);
+        Assert.Equal(1, r.Raised);
+        Assert.Equal(1, r.Lowered);
+        Assert.Equal(0.67m, r.AvgAbsDifference);
+        Assert.Equal(new[] { 1, 2 }, r.Questions.Select(q => q.Position));
+    }
+
+    [Fact]
+    public async Task RespondAppeal_AnswersAndAudits()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        var appeal = new ExamGradeAppeal
+        {
+            Id = 5, AttemptId = 70, StudentId = 3, QuestionId = 2, Message = "Revisar a questão 1",
+            Attempt = new ExamAttempt { Id = 70, ExamId = 7, Student = Student, QuestionOrderJson = "[]" },
+        };
+        _repo.Setup(r => r.GetAppealAsync(7, 5)).ReturnsAsync(appeal);
+        _repo.Setup(r => r.GetMatriculasAsync(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<int>>()))
+            .ReturnsAsync(new Dictionary<int, string?> { [3] = "M1" });
+
+        var view = await _service.RespondAppealAsync(7, 5, " Revisei: a nota está mantida. ", Professor);
+
+        Assert.Equal("answered", appeal.Status);
+        Assert.Equal("Revisei: a nota está mantida.", appeal.Response);
+        Assert.Equal(1, view.QuestionPosition);
+        _audit.Verify(a => a.LogAsync(2, "prof", 10, "RespondExamAppeal", "ExamGradeAppeal", 5, "P1",
+            It.IsAny<Dictionary<string, (object?, object?)>>()), Times.Once);
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.RespondAppealAsync(7, 5, "  ", Professor));
+    }
+
     [Fact]
     public async Task Approve_MissingChecks_RefusesWithCount()
     {

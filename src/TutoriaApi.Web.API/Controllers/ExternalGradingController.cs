@@ -97,6 +97,10 @@ public class ExternalGradingController : ControllerBase
                 gradingMode = state.EffectiveMode,
                 // Score is configured but this key cannot use it — tell the admin why.
                 needsInstitutionKey = state.GradingMode == "score" && state.EffectiveMode != "score" && !institutionKey,
+                // MEC institution: the plugin must make the professor read each answer before the
+                // suggestion, never pre-fill the grade, and confirm each answer (Resolução CNE/CP 1/2026).
+                educationInstitution = state.EducationInstitution,
+                guardedScore = state.GuardedScore,
             });
         }
         catch (KeyNotFoundException ex)

@@ -50,6 +50,18 @@ public class ExternalGradingConfigControllerTests
     }
 
     [Fact]
+    public async Task GetConfig_AttestedMecInstitution_IsGuardedScore()
+    {
+        _modes.Setup(m => m.GetForExternalAsync(10, true))
+            .ReturnsAsync(new GradingModeState(10, "university", "score", "score", null, null, "c", true, true));
+
+        var ok = Assert.IsType<OkObjectResult>(await Controller(true).GetConfig(10));
+        Assert.Equal("score", Prop(ok.Value!, "gradingMode"));
+        Assert.Equal(true, Prop(ok.Value!, "educationInstitution"));
+        Assert.Equal(true, Prop(ok.Value!, "guardedScore"));
+    }
+
+    [Fact]
     public async Task GetConfig_UnknownUniversity_Is404()
     {
         _modes.Setup(m => m.GetForExternalAsync(10, It.IsAny<bool>())).ThrowsAsync(new KeyNotFoundException("nope"));

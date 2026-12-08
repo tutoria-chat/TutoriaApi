@@ -28,6 +28,25 @@ public static class ExamRules
     /// <summary>Assistant drafts per answer (first + regenerations); enforced by tutoria-api.</summary>
     public const int MaxAiDraftsPerAnswer = 3;
 
+    public const string AssistantFeedback = "feedback";
+    public const string AssistantScore = "score";
+    /// <summary>Score at a MEC institution: read first, suggestion only, confirm each answer.</summary>
+    public const string AssistantGuardedScore = "guarded_score";
+
+    public const string SuggestionAccepted = "accepted";
+    public const string SuggestionChanged = "changed";
+
+    public const string AppealOpen = "open";
+    public const string AppealAnswered = "answered";
+    public const int MaxOpenAppealsPerAttempt = 3;
+
+    /// <summary>How the assistant helps in the professor's review of this institution's exams.</summary>
+    public static string AssistantMode(University? university)
+    {
+        if (GradingModes.Effective(university, trustedCaller: true) != GradingModes.Score) return AssistantFeedback;
+        return GradingModes.IsEducation(university) ? AssistantGuardedScore : AssistantScore;
+    }
+
     public const string StatusHidden = "hidden";
     public const string StatusUpcoming = "upcoming";
     public const string StatusOpen = "open";

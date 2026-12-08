@@ -48,6 +48,12 @@ public interface IExamRepository : IRepository<Exam>
     Task<Dictionary<int, int>> GetReviewedCountsAsync(IReadOnlyCollection<int> attemptIds);
     Task<Dictionary<int, string>> GetUserNamesAsync(IReadOnlyCollection<int> userIds);
     void AddAnswer(ExamAnswer answer);
+    /// <summary>Every answer of the exam's attempts (assistant agreement report).</summary>
+    Task<List<ExamAnswer>> GetAnswersOfExamAsync(int examId);
+    /// <summary>Appeals of the exam's attempts, with Attempt.Student.</summary>
+    Task<List<ExamGradeAppeal>> GetAppealsAsync(int examId);
+    Task<ExamGradeAppeal?> GetAppealAsync(int examId, int appealId);
+    Task<Dictionary<int, int>> GetOpenAppealCountsAsync(IReadOnlyCollection<int> attemptIds);
     Task<Dictionary<int, string?>> GetMatriculasAsync(int universityId, IReadOnlyCollection<int> userIds);
 
     Task<List<ExamRosterRow>> GetRosterAsync(int courseId, int universityId);

@@ -111,6 +111,7 @@ public class TutoriaDbContext : DbContext
     public DbSet<StudentExamPin> StudentExamPins { get; set; }
     public DbSet<ExamAttempt> ExamAttempts { get; set; }
     public DbSet<ExamAnswer> ExamAnswers { get; set; }
+    public DbSet<ExamGradeAppeal> ExamGradeAppeals { get; set; }
     public DbSet<ExamIntegrityEvent> ExamIntegrityEvents { get; set; }
     public DbSet<CourseEvent> CourseEvents { get; set; }
     public DbSet<CourseEventReminderLog> CourseEventReminderLogs { get; set; }
@@ -191,12 +192,16 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.GradingModeChangedAt).HasColumnName("GradingModeChangedAt");
             entity.Property(e => e.GradingModeChangedByUserId).HasColumnName("GradingModeChangedByUserId");
             entity.Property(e => e.GradingModeContractRef).HasColumnName("GradingModeContractRef").HasMaxLength(255);
-            // CNE: an AI-suggested grade is forbidden for MEC institutions. The database
-            // itself refuses score mode on anything that is not a corporate institution.
+            // CNE/CP 1/2026: an AI-suggested grade at a MEC institution is high risk and needs the
+            // institution's safeguards attestation. The database refuses score mode on a non-corporate
+            // institution without one.
             entity.HasCheckConstraint("CK_Universities_InstitutionType",
                 "\"InstitutionType\" IN ('university', 'corporate')");
             entity.HasCheckConstraint("CK_Universities_GradingMode",
-                "\"GradingMode\" = 'feedback' OR (\"GradingMode\" = 'score' AND \"InstitutionType\" = 'corporate')");
+                "\"GradingMode\" = 'feedback' OR (\"GradingMode\" = 'score' AND (\"InstitutionType\" = 'corporate' OR \"ScoreAttestedAt\" IS NOT NULL))");
+            entity.Property(e => e.ScoreAttestationJson).HasColumnName("ScoreAttestationJson");
+            entity.Property(e => e.ScoreAttestedAt).HasColumnName("ScoreAttestedAt");
+            entity.Property(e => e.ScoreAttestedByUserId).HasColumnName("ScoreAttestedByUserId");
             entity.Property(e => e.CreatedAt).HasColumnName("CreatedAt");
             entity.Property(e => e.UpdatedAt).HasColumnName("UpdatedAt");
 
@@ -1556,11 +1561,26 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.AutoPoints).HasPrecision(6, 2);
             entity.Property(e => e.ReviewedPoints).HasPrecision(6, 2);
             entity.Property(e => e.AiDraftCount).HasDefaultValue(0);
+            entity.Property(e => e.SuggestedPoints).HasPrecision(6, 2);
+            entity.Property(e => e.SuggestionDecision).HasMaxLength(20);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()");
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()");
             entity.HasIndex(e => new { e.AttemptId, e.QuestionId }).IsUnique();
             entity.HasOne(e => e.Attempt).WithMany(a => a.Answers).HasForeignKey(e => e.AttemptId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<ExamQuestion>().WithMany().HasForeignKey(e => e.QuestionId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<ExamGradeAppeal>(entity =>
+        {
+            entity.ToTable("ExamGradeAppeals");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Message).HasMaxLength(2000).IsRequired();
+            entity.Property(e => e.Status).HasMaxLength(20).IsRequired().HasDefaultValue(TutoriaApi.Core.Utilities.ExamRules.AppealOpen);
+            entity.Property(e => e.Response).HasMaxLength(4000);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()");
+            entity.HasIndex(e => new { e.AttemptId, e.Status });
+            entity.HasOne(e => e.Attempt).WithMany().HasForeignKey(e => e.AttemptId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasCheckConstraint("CK_ExamGradeAppeals_Status", "\"Status\" IN ('open','answered')");
         });
 
         modelBuilder.Entity<ExamIntegrityEvent>(entity =>
