@@ -664,6 +664,10 @@ namespace TutoriaApi.Infrastructure.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<int?>("CachedTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("CachedTokens");
+
                     b.Property<string>("ConversationId")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -690,6 +694,10 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("HasFile");
 
+                    b.Property<int?>("InputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("InputTokens");
+
                     b.Property<string>("Matricula")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -711,6 +719,10 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(0)
                         .HasColumnName("ModuleId");
+
+                    b.Property<int?>("OutputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("OutputTokens");
 
                     b.Property<string>("Provider")
                         .HasMaxLength(100)

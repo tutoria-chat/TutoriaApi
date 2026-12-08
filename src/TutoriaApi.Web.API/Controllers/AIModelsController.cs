@@ -26,6 +26,9 @@ namespace TutoriaApi.Web.API.Controllers;
 [Authorize]
 public class AIModelsController : ControllerBase
 {
+    /// <summary>AI prices are Tutoria's business data: only super admins see them.</summary>
+    private bool CallerSeesCosts => User.FindFirst("type")?.Value == "super_admin";
+
     private readonly IAIModelService _aiModelService;
     private readonly ILogger<AIModelsController> _logger;
 
@@ -79,8 +82,8 @@ public class AIModelsController : ControllerBase
                 MaxTokens = vm.AIModel.MaxTokens,
                 SupportsVision = vm.AIModel.SupportsVision,
                 SupportsFunctionCalling = vm.AIModel.SupportsFunctionCalling,
-                InputCostPer1M = vm.AIModel.InputCostPer1M,
-                OutputCostPer1M = vm.AIModel.OutputCostPer1M,
+                InputCostPer1M = CallerSeesCosts ? vm.AIModel.InputCostPer1M : null,
+                OutputCostPer1M = CallerSeesCosts ? vm.AIModel.OutputCostPer1M : null,
                 RequiredTier = vm.AIModel.RequiredTier,
                 IsActive = vm.AIModel.IsActive,
                 IsDeprecated = vm.AIModel.IsDeprecated,
@@ -130,8 +133,8 @@ public class AIModelsController : ControllerBase
                 MaxTokens = viewModel.AIModel.MaxTokens,
                 SupportsVision = viewModel.AIModel.SupportsVision,
                 SupportsFunctionCalling = viewModel.AIModel.SupportsFunctionCalling,
-                InputCostPer1M = viewModel.AIModel.InputCostPer1M,
-                OutputCostPer1M = viewModel.AIModel.OutputCostPer1M,
+                InputCostPer1M = CallerSeesCosts ? viewModel.AIModel.InputCostPer1M : null,
+                OutputCostPer1M = CallerSeesCosts ? viewModel.AIModel.OutputCostPer1M : null,
                 RequiredTier = viewModel.AIModel.RequiredTier,
                 IsActive = viewModel.AIModel.IsActive,
                 IsDeprecated = viewModel.AIModel.IsDeprecated,
@@ -220,8 +223,8 @@ public class AIModelsController : ControllerBase
                 MaxTokens = created.MaxTokens,
                 SupportsVision = created.SupportsVision,
                 SupportsFunctionCalling = created.SupportsFunctionCalling,
-                InputCostPer1M = created.InputCostPer1M,
-                OutputCostPer1M = created.OutputCostPer1M,
+                InputCostPer1M = CallerSeesCosts ? created.InputCostPer1M : null,
+                OutputCostPer1M = CallerSeesCosts ? created.OutputCostPer1M : null,
                 RequiredTier = created.RequiredTier,
                 IsActive = created.IsActive,
                 IsDeprecated = created.IsDeprecated,
@@ -329,8 +332,8 @@ public class AIModelsController : ControllerBase
                 MaxTokens = viewModel.AIModel.MaxTokens,
                 SupportsVision = viewModel.AIModel.SupportsVision,
                 SupportsFunctionCalling = viewModel.AIModel.SupportsFunctionCalling,
-                InputCostPer1M = viewModel.AIModel.InputCostPer1M,
-                OutputCostPer1M = viewModel.AIModel.OutputCostPer1M,
+                InputCostPer1M = CallerSeesCosts ? viewModel.AIModel.InputCostPer1M : null,
+                OutputCostPer1M = CallerSeesCosts ? viewModel.AIModel.OutputCostPer1M : null,
                 RequiredTier = viewModel.AIModel.RequiredTier,
                 IsActive = viewModel.AIModel.IsActive,
                 IsDeprecated = viewModel.AIModel.IsDeprecated,

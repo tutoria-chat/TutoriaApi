@@ -140,6 +140,11 @@ public class ChatMessageDto
     public bool HasFile { get; set; }
     public string? FileName { get; set; }
     public int? TokenCount { get; set; }
+    /// <summary>Prompt tokens, cached ones included. Null on older messages: only TokenCount.</summary>
+    public int? InputTokens { get; set; }
+    public int? OutputTokens { get; set; }
+    /// <summary>The part of InputTokens served from the provider's prompt cache.</summary>
+    public int? CachedTokens { get; set; }
     public int? ResponseTime { get; set; }
     public string CreatedAt { get; set; } = string.Empty;
 }

@@ -12,7 +12,8 @@ public class PostgresChatHistory
 {
     private const string Columns =
         "\"ConversationId\", \"Ts\", \"MessageId\", \"StudentId\", \"ModuleId\", \"Question\", \"Response\", " +
-        "\"ModelUsed\", \"Provider\", \"HasFile\", \"FileName\", \"TokenCount\", \"ResponseTime\", \"CreatedAt\"";
+        "\"ModelUsed\", \"Provider\", \"HasFile\", \"FileName\", \"TokenCount\", \"ResponseTime\", \"CreatedAt\", " +
+        "\"InputTokens\", \"OutputTokens\", \"CachedTokens\"";
 
     /// <summary>Which column a query filters on (the DynamoDB key or GSI it replaces).</summary>
     public enum By { Conversation, Module, Student, Provider }
@@ -72,6 +73,9 @@ public class PostgresChatHistory
                 ResponseTime = reader.IsDBNull(12) ? null : reader.GetInt32(12),
                 // ISO like the DynamoDB attribute (UTC, no offset).
                 CreatedAt = reader.GetFieldValue<DateTimeOffset>(13).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.ffffff"),
+                InputTokens = reader.IsDBNull(14) ? null : reader.GetInt32(14),
+                OutputTokens = reader.IsDBNull(15) ? null : reader.GetInt32(15),
+                CachedTokens = reader.IsDBNull(16) ? null : reader.GetInt32(16),
             });
         }
         return items;

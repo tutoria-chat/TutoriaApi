@@ -49,7 +49,7 @@ public class AnalyticsController : ControllerBase
     /// Manager: Can only see their university's data
     /// </remarks>
     [HttpGet("costs/detailed")]
-    [Authorize(Policy = "AnalyticsAccess")] // admin-only: not for professors
+    [Authorize(Policy = "SuperAdminOnly")] // costs are ours: never for universities
     [ProducesResponseType(typeof(CostAnalysisDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
@@ -92,7 +92,7 @@ public class AnalyticsController : ControllerBase
     /// Get today's costs with real-time updates and comparison to yesterday
     /// </summary>
     [HttpGet("costs/today")]
-    [Authorize(Policy = "AnalyticsAccess")] // admin-only: not for professors
+    [Authorize(Policy = "SuperAdminOnly")] // costs are ours: never for universities
     [ProducesResponseType(typeof(TodayCostDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]

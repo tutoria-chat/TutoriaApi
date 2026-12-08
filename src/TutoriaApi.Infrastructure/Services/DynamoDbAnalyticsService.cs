@@ -884,6 +884,9 @@ public class DynamoDbAnalyticsService : IDynamoDbAnalyticsService
             HasFile = item.ContainsKey("hasFile") && (item["hasFile"].BOOL ?? false),
             FileName = item.ContainsKey("fileName") ? item["fileName"].S : null,
             TokenCount = item.ContainsKey("tokenCount") && int.TryParse(item["tokenCount"].N, out var tc) ? tc : null,
+            InputTokens = item.ContainsKey("inputTokens") && int.TryParse(item["inputTokens"].N, out var it) ? it : null,
+            OutputTokens = item.ContainsKey("outputTokens") && int.TryParse(item["outputTokens"].N, out var ot) ? ot : null,
+            CachedTokens = item.ContainsKey("cachedTokens") && int.TryParse(item["cachedTokens"].N, out var ct) ? ct : null,
             ResponseTime = item.ContainsKey("responseTime") && int.TryParse(item["responseTime"].N, out var rt) ? rt : null,
             CreatedAt = item.ContainsKey("createdAt") ? item["createdAt"].S : string.Empty
         };

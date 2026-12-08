@@ -23,6 +23,11 @@ public class ChatHistoryEntry
     /// <summary>The student's upload name: any length.</summary>
     public string? FileName { get; set; }
     public int? TokenCount { get; set; }
+    /// <summary>Prompt tokens, cached ones included (null on rows written before 2026-12-08).</summary>
+    public int? InputTokens { get; set; }
+    public int? OutputTokens { get; set; }
+    /// <summary>The part of InputTokens the provider served from its prompt cache.</summary>
+    public int? CachedTokens { get; set; }
     public int? ResponseTime { get; set; }
     public string? Matricula { get; set; }
     public DateTime CreatedAt { get; set; }

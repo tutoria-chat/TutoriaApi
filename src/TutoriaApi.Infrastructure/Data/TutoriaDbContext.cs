@@ -1990,6 +1990,9 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.HasFile).HasColumnName("HasFile").HasDefaultValue(false);
             entity.Property(e => e.FileName).HasColumnName("FileName").HasColumnType("text");
             entity.Property(e => e.TokenCount).HasColumnName("TokenCount");
+            entity.Property(e => e.InputTokens).HasColumnName("InputTokens");
+            entity.Property(e => e.OutputTokens).HasColumnName("OutputTokens");
+            entity.Property(e => e.CachedTokens).HasColumnName("CachedTokens");
             entity.Property(e => e.ResponseTime).HasColumnName("ResponseTime");
             entity.Property(e => e.Matricula).HasColumnName("Matricula").HasMaxLength(100);
             entity.Property(e => e.CreatedAt).HasColumnName("CreatedAt").HasDefaultValueSql("now()");

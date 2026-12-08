@@ -24,10 +24,12 @@ public class AnalyticsService : IAnalyticsService
     private readonly IGamificationStatsRepository _gamificationStatsRepository;
     private readonly ILogger<AnalyticsService> _logger;
 
-    // Token distribution constants for cost estimation (based on typical chat usage patterns)
-    // Most chat interactions have longer outputs (AI responses) than inputs (user questions)
-    private const double INPUT_TOKEN_RATIO = 0.25;  // 25% of tokens are input (user questions)
-    private const double OUTPUT_TOKEN_RATIO = 0.75; // 75% of tokens are output (AI responses)
+    // Messages saved before 2026-12-08 have only a total (TokenCount): it is split with
+    // these ratios. Newer ones carry the real input/output/cached counts.
+    private const double INPUT_TOKEN_RATIO = 0.25;
+    private const double OUTPUT_TOKEN_RATIO = 0.75;
+    // Cached prompt tokens are billed at about a tenth of the input price (OpenAI, Anthropic).
+    private const double CACHED_INPUT_PRICE_RATIO = 0.10;
 
     // Compiled regex for FAQ quiz answer filtering (performance optimization)
     private static readonly System.Text.RegularExpressions.Regex QuizAnswerPattern =
@@ -93,7 +95,7 @@ public class AnalyticsService : IAnalyticsService
             // TODO: Add pagination support to handle high-volume modules (10K+ messages)
             // TODO: Long-term: Implement GetMultipleModulesAnalyticsAsync() for true batch querying
             var messageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, filters.StartDate, filters.EndDate));
+                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, filters.StartDate, filters.EndDate, limit: 10000));
             var messageResults = await Task.WhenAll(messageTasks);
             var allMessages = messageResults.SelectMany(messages => messages).ToList();
 
@@ -101,7 +103,7 @@ public class AnalyticsService : IAnalyticsService
             Dictionary<string, TutoriaApi.Core.Entities.AIModel> aiModels;
             if (allMessages.Any())
             {
-                aiModels = (await _aiModelRepository.GetActiveModelsAsync()).ToDictionary(m => m.ModelName, m => m);
+                aiModels = await LoadModelPricingAsync();
             }
             else
             {
@@ -135,7 +137,7 @@ public class AnalyticsService : IAnalyticsService
                             Provider = g.FirstOrDefault()?.Provider ?? "",
                             MessageCount = g.Count(),
                             TotalTokens = g.Sum(msg => msg.TokenCount ?? 0),
-                            EstimatedCostUSD = CalculateModelCost(g.Key, g.Sum(msg => msg.TokenCount ?? 0), aiModels),
+                            EstimatedCostUSD = CalculateProviderCost(g.ToList(), aiModels),
                             InputCostPer1M = aiModel != null ? (double)(aiModel.InputCostPer1M ?? 0) : 0,
                             OutputCostPer1M = aiModel != null ? (double)(aiModel.OutputCostPer1M ?? 0) : 0
                         };
@@ -281,6 +283,20 @@ public class AnalyticsService : IAnalyticsService
         int? userUniversityId,
         AnalyticsFilterDto filters)
     {
+        var result = await ComputeTodayUsageStatsAsync(userId, userRole, userUniversityId, filters);
+        if (!CanSeeCosts(userRole))
+        {
+            result.EstimatedCostUSD = 0;
+        }
+        return result;
+    }
+
+    private async Task<UsageStatsDto> ComputeTodayUsageStatsAsync(
+        int userId,
+        string userRole,
+        int? userUniversityId,
+        AnalyticsFilterDto filters)
+    {
         try
         {
             var today = DateTime.UtcNow.Date;
@@ -297,7 +313,7 @@ public class AnalyticsService : IAnalyticsService
             var messageResults = await Task.WhenAll(messageTasks);
             var allMessages = messageResults.SelectMany(messages => messages).ToList();
 
-            var aiModels = (await _aiModelRepository.GetActiveModelsAsync()).ToDictionary(m => m.ModelName, m => m);
+            var aiModels = await LoadModelPricingAsync();
 
             var messagesByProvider = allMessages.GroupBy(m => m.Provider).ToDictionary(g => g.Key, g => (long)g.Count());
             var messagesByModel = allMessages.GroupBy(m => m.ModelUsed).ToDictionary(g => g.Key, g => (long)g.Count());
@@ -337,6 +353,21 @@ public class AnalyticsService : IAnalyticsService
         int? userUniversityId,
         AnalyticsFilterDto filters)
     {
+        var result = await ComputeUsageTrendsAsync(userId, userRole, userUniversityId, filters);
+        if (!CanSeeCosts(userRole))
+        {
+            foreach (var trend in result.Trends) trend.EstimatedCostUSD = 0;
+            if (result.Summary != null) { result.Summary.TotalPeriodCost = 0; result.Summary.AverageDailyCost = 0; }
+        }
+        return result;
+    }
+
+    private async Task<UsageTrendsResponseDto> ComputeUsageTrendsAsync(
+        int userId,
+        string userRole,
+        int? userUniversityId,
+        AnalyticsFilterDto filters)
+    {
         try
         {
             var moduleIds = await GetAuthorizedModuleIdsAsync(userId, userRole, userUniversityId, filters);
@@ -344,11 +375,11 @@ public class AnalyticsService : IAnalyticsService
             // Parallel queries to avoid N+1 problem
             // TODO: Add pagination support to handle high-volume modules (10K+ messages)
             var messageTasks = moduleIds.Select(moduleId =>
-                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, filters.StartDate, filters.EndDate));
+                _dynamoDbService.GetModuleAnalyticsAsync(moduleId, filters.StartDate, filters.EndDate, limit: 10000));
             var messageResults = await Task.WhenAll(messageTasks);
             var allMessages = messageResults.SelectMany(messages => messages).ToList();
 
-            var aiModels = (await _aiModelRepository.GetActiveModelsAsync()).ToDictionary(m => m.ModelName, m => m);
+            var aiModels = await LoadModelPricingAsync();
 
             var trends = allMessages
                 .GroupBy(m => DateTimeOffset.FromUnixTimeMilliseconds(m.Timestamp).Date)
@@ -662,6 +693,23 @@ public class AnalyticsService : IAnalyticsService
         int? userUniversityId,
         ModuleComparisonFilterDto filters)
     {
+        var result = await ComputeModuleComparisonAsync(userId, userRole, userUniversityId, filters);
+        if (!CanSeeCosts(userRole))
+        {
+            foreach (var module in result.Modules) module.EstimatedCostUSD = 0;
+            result.Insights.Recommendations.RemoveAll(r => r.Contains("cost", StringComparison.OrdinalIgnoreCase));
+            if (result.Insights?.MostEfficientModule?.Reason?.Contains("cost", StringComparison.OrdinalIgnoreCase) == true)
+                result.Insights.MostEfficientModule = null;
+        }
+        return result;
+    }
+
+    private async Task<ModuleComparisonResponseDto> ComputeModuleComparisonAsync(
+        int userId,
+        string userRole,
+        int? userUniversityId,
+        ModuleComparisonFilterDto filters)
+    {
         try
         {
             // Verify user has access to all requested modules
@@ -673,7 +721,7 @@ public class AnalyticsService : IAnalyticsService
                 return new ModuleComparisonResponseDto();
             }
 
-            var aiModels = (await _aiModelRepository.GetActiveModelsAsync()).ToDictionary(m => m.ModelName, m => m);
+            var aiModels = await LoadModelPricingAsync();
             var modules = new List<ModuleComparisonDetailDto>();
 
             foreach (var moduleId in requestedModuleIds)
@@ -740,8 +788,17 @@ public class AnalyticsService : IAnalyticsService
         {
             WithholdAdminFigures(summary);
         }
+        else if (!CanSeeCosts(userRole))
+        {
+            summary.Overview.TotalCostUSD = 0;
+            summary.Growth.CostGrowth = 0;
+            summary.CostBreakdown = new CostBreakdownDto();
+        }
         return summary;
     }
+
+    /// <summary>AI costs are Tutoria's business data: only super admins see them, never universities.</summary>
+    public static bool CanSeeCosts(string userRole) => userRole == "super_admin";
 
     /// <summary>Professors see their courses' activity, never costs or platform/university-wide figures.</summary>
     private static void WithholdAdminFigures(DashboardSummaryDto summary)
@@ -779,7 +836,7 @@ public class AnalyticsService : IAnalyticsService
             var messageResults = await Task.WhenAll(messageTasks);
             var allMessages = messageResults.SelectMany(messages => messages).ToList();
 
-            var aiModels = (await _aiModelRepository.GetActiveModelsAsync()).ToDictionary(m => m.ModelName, m => m);
+            var aiModels = await LoadModelPricingAsync();
 
             // Get previous period for growth calculation
             var periodLength = endDate - startDate;
@@ -1565,38 +1622,43 @@ public class AnalyticsService : IAnalyticsService
                 m => coursesToUniversities.TryGetValue(m.CourseId, out var univId) ? univId : 0);
     }
 
-    private double CalculateProviderCost(List<ChatMessageDto> messages, Dictionary<string, TutoriaApi.Core.Entities.AIModel> aiModels)
+    /// <summary>
+    /// Prices by model name for every model, retired ones included: their old messages still cost.
+    /// Case-insensitive; when two rows share a name the active one wins.
+    /// </summary>
+    private async Task<Dictionary<string, TutoriaApi.Core.Entities.AIModel>> LoadModelPricingAsync()
     {
-        double totalCost = 0;
-
-        foreach (var message in messages)
-        {
-            if (message.TokenCount.HasValue && aiModels.TryGetValue(message.ModelUsed, out var model))
-            {
-                var inputTokens = (long)(message.TokenCount.Value * INPUT_TOKEN_RATIO);
-                var outputTokens = (long)(message.TokenCount.Value * OUTPUT_TOKEN_RATIO);
-
-                var inputCost = (inputTokens / 1_000_000.0) * (double)(model.InputCostPer1M ?? 0);
-                var outputCost = (outputTokens / 1_000_000.0) * (double)(model.OutputCostPer1M ?? 0);
-
-                totalCost += inputCost + outputCost;
-            }
-        }
-
-        return totalCost;
+        var models = await _aiModelRepository.GetAllAsync();
+        return models
+            .Where(m => !string.IsNullOrWhiteSpace(m.ModelName))
+            .GroupBy(m => m.ModelName.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(m => m.IsActive).First(), StringComparer.OrdinalIgnoreCase);
     }
 
-    private double CalculateModelCost(string modelName, long totalTokens, Dictionary<string, TutoriaApi.Core.Entities.AIModel> aiModels)
+    private double CalculateProviderCost(List<ChatMessageDto> messages, Dictionary<string, TutoriaApi.Core.Entities.AIModel> aiModels)
+        => messages.Sum(m => CalculateMessageCost(m, aiModels));
+
+    /// <summary>US$ of one message: the real input/output/cached split when saved, else the old ratio estimate.</summary>
+    public static double CalculateMessageCost(ChatMessageDto message, IReadOnlyDictionary<string, TutoriaApi.Core.Entities.AIModel> aiModels)
     {
-        if (aiModels.TryGetValue(modelName, out var model))
+        if (string.IsNullOrEmpty(message.ModelUsed) || !aiModels.TryGetValue(message.ModelUsed, out var model))
+            return 0;
+
+        var inPrice = (double)(model.InputCostPer1M ?? 0) / 1_000_000.0;
+        var outPrice = (double)(model.OutputCostPer1M ?? 0) / 1_000_000.0;
+
+        if (message.InputTokens.HasValue || message.OutputTokens.HasValue)
         {
-            var inputTokens = (long)(totalTokens * INPUT_TOKEN_RATIO);
-            var outputTokens = (long)(totalTokens * OUTPUT_TOKEN_RATIO);
+            var input = Math.Max(message.InputTokens ?? 0, 0);
+            var cached = Math.Clamp(message.CachedTokens ?? 0, 0, input);
+            var output = Math.Max(message.OutputTokens ?? 0, 0);
+            return (input - cached) * inPrice + cached * inPrice * CACHED_INPUT_PRICE_RATIO + output * outPrice;
+        }
 
-            var inputCost = (inputTokens / 1_000_000.0) * (double)(model.InputCostPer1M ?? 0);
-            var outputCost = (outputTokens / 1_000_000.0) * (double)(model.OutputCostPer1M ?? 0);
-
-            return inputCost + outputCost;
+        if (message.TokenCount is > 0)
+        {
+            var total = message.TokenCount.Value;
+            return (long)(total * INPUT_TOKEN_RATIO) * inPrice + (long)(total * OUTPUT_TOKEN_RATIO) * outPrice;
         }
 
         return 0;

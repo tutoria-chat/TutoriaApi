@@ -136,7 +136,7 @@ public class CloudPortabilityTests
     [Fact]
     public void SharedStoresMigration_MatchesTheEfModel()
     {
-        // The migration creates the tables with SQL (they already existed): every table,
+        // The migrations create the tables with SQL (they already existed): every table,
         // column and index of the EF model must be in it, and nothing else.
         using var db = new TutoriaDbContext(new DbContextOptionsBuilder<TutoriaDbContext>()
             .UseNpgsql("Host=unused").Options);
@@ -151,7 +151,8 @@ public class CloudPortabilityTests
                 model.Add(index.GetDatabaseName()!);
         }
         Assert.Contains("IX_WorkerJobs_Waiting", model);
-        Assert.Equal(model, Identifiers(TutoriaApi.Infrastructure.Migrations.AddSharedPostgresStores.CreateIfMissing));
+        Assert.Equal(model, Identifiers(TutoriaApi.Infrastructure.Migrations.AddSharedPostgresStores.CreateIfMissing + "\n" +
+                                        TutoriaApi.Infrastructure.Migrations.AddChatHistoryTokenSplit.AddColumns));
 
         var fileName = db.Model.FindEntityType(typeof(TutoriaApi.Core.Entities.ChatHistoryEntry))!
             .FindProperty(nameof(TutoriaApi.Core.Entities.ChatHistoryEntry.FileName))!;
@@ -162,13 +163,14 @@ public class CloudPortabilityTests
     public void SharedStoresMigration_MatchesThePythonTestTables()
     {
         // tutoria-api and tutoria-worker create the tables for their tests from
-        // tests/postgres_tables.sql: it must stay a copy of this migration's SQL.
+        // tests/postgres_tables.sql: it must stay a copy of these migrations' SQL.
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "tutoria-api")))
             dir = dir.Parent;
         if (dir == null) return; // tutoria-api not checked out next to this repo (CI)
         var python = File.ReadAllText(Path.Combine(dir.FullName, "tutoria-api", "tests", "postgres_tables.sql"));
-        Assert.Equal(Normalize(TutoriaApi.Infrastructure.Migrations.AddSharedPostgresStores.CreateIfMissing),
+        Assert.Equal(Normalize(TutoriaApi.Infrastructure.Migrations.AddSharedPostgresStores.CreateIfMissing + "\n" +
+                               TutoriaApi.Infrastructure.Migrations.AddChatHistoryTokenSplit.AddColumns),
             Normalize(string.Join("\n", python.Split('\n').Where(l => !l.TrimStart().StartsWith("--")))));
     }
 

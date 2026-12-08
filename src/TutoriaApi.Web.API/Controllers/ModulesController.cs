@@ -14,6 +14,9 @@ namespace TutoriaApi.Web.API.Controllers;
 [Authorize]
 public class ModulesController : ControllerBase
 {
+    /// <summary>AI prices are Tutoria's business data: only super admins see them.</summary>
+    private bool CallerSeesCosts => User.FindFirst("type")?.Value == "super_admin";
+
     private readonly IModuleService _moduleService;
     private readonly ICourseRepository _courseRepository;
     private readonly IModuleRepository _moduleRepository;
@@ -187,8 +190,8 @@ public class ModulesController : ControllerBase
                     MaxTokens = aiModel.MaxTokens,
                     SupportsVision = aiModel.SupportsVision,
                     SupportsFunctionCalling = aiModel.SupportsFunctionCalling,
-                    InputCostPer1M = aiModel.InputCostPer1M,
-                    OutputCostPer1M = aiModel.OutputCostPer1M,
+                    InputCostPer1M = CallerSeesCosts ? aiModel.InputCostPer1M : null,
+                    OutputCostPer1M = CallerSeesCosts ? aiModel.OutputCostPer1M : null,
                     RequiredTier = aiModel.RequiredTier,
                     IsActive = aiModel.IsActive,
                     IsDeprecated = aiModel.IsDeprecated,
@@ -431,8 +434,8 @@ public class ModulesController : ControllerBase
                     MaxTokens = viewModel.AIModel.MaxTokens,
                     SupportsVision = viewModel.AIModel.SupportsVision,
                     SupportsFunctionCalling = viewModel.AIModel.SupportsFunctionCalling,
-                    InputCostPer1M = viewModel.AIModel.InputCostPer1M,
-                    OutputCostPer1M = viewModel.AIModel.OutputCostPer1M,
+                    InputCostPer1M = CallerSeesCosts ? viewModel.AIModel.InputCostPer1M : null,
+                    OutputCostPer1M = CallerSeesCosts ? viewModel.AIModel.OutputCostPer1M : null,
                     RequiredTier = viewModel.AIModel.RequiredTier,
                     IsActive = viewModel.AIModel.IsActive,
                     IsDeprecated = viewModel.AIModel.IsDeprecated,
