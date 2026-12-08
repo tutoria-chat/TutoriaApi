@@ -19,6 +19,8 @@ public class Exam : BaseEntity
     /// <summary>"schedule" (opens/closes by itself) or "manual" (the professor opens and closes).</summary>
     public string AvailabilityMode { get; set; } = Utilities.ExamRules.ModeSchedule;
     public bool IsOpen { get; set; }
+    /// <summary>Manual mode: set when the professor closes an exam that was open (status "closed", not "upcoming").</summary>
+    public DateTime? ClosedAt { get; set; }
     public DateTime? OpensAt { get; set; }
     public DateTime? ClosesAt { get; set; }
     public int? TimeLimitMinutes { get; set; }

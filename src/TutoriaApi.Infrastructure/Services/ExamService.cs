@@ -113,6 +113,9 @@ public class ExamService : IExamService
             throw new ArgumentException("Adicione ao menos uma questão antes de abrir a prova.");
         var old = exam.IsOpen;
         exam.IsOpen = isOpen;
+        // Closing an exam that was open = "Encerrada"; opening it again clears that.
+        if (isOpen) exam.ClosedAt = null;
+        else if (old) exam.ClosedAt = DateTime.UtcNow;
         await _exams.UpdateAsync(exam);
         await LogAsync(currentUser, exam.Course.UniversityId, "Update", exam,
             new() { ["IsOpen"] = (old, isOpen) });
@@ -615,7 +618,7 @@ public class ExamService : IExamService
         exam.ModuleId = input.ModuleId;
         exam.Title = title;
         exam.Instructions = string.IsNullOrWhiteSpace(input.Instructions) ? null : input.Instructions.Trim();
-        if (exam.AvailabilityMode != input.AvailabilityMode) exam.IsOpen = false;
+        if (exam.AvailabilityMode != input.AvailabilityMode) { exam.IsOpen = false; exam.ClosedAt = null; }
         exam.AvailabilityMode = input.AvailabilityMode;
         exam.OpensAt = opens;
         exam.ClosesAt = closes;

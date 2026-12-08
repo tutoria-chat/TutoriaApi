@@ -50,7 +50,7 @@ public static class ExamRules
     {
         if (!exam.IsVisible || exam.DeletedAt != null) return StatusHidden;
         if (exam.AvailabilityMode == ModeManual)
-            return exam.IsOpen ? StatusOpen : StatusUpcoming;
+            return exam.IsOpen ? StatusOpen : exam.ClosedAt != null ? StatusClosed : StatusUpcoming;
         if (exam.OpensAt == null || exam.ClosesAt == null) return StatusUpcoming;
         if (nowUtc < exam.OpensAt.Value) return StatusUpcoming;
         return nowUtc < exam.ClosesAt.Value ? StatusOpen : StatusClosed;

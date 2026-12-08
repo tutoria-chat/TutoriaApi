@@ -271,6 +271,23 @@ public class ExamServiceTests
     }
 
     [Fact]
+    public async Task SetOpen_ClosingAnOpenManualExam_MarksItClosed_ReopenClears()
+    {
+        var exam = ExamOf(CourseWith(), Mc(1));
+        exam.IsVisible = true;
+        exam.IsOpen = true;
+        SetupExam(exam, hasAttempts: true);
+
+        var closed = await _service.SetOpenAsync(7, false, Professor);
+        Assert.NotNull(exam.ClosedAt);
+        Assert.Equal("closed", closed.Status);
+
+        var reopened = await _service.SetOpenAsync(7, true, Professor);
+        Assert.Null(exam.ClosedAt);
+        Assert.Equal("open", reopened.Status);
+    }
+
+    [Fact]
     public async Task SetOpen_ScheduleMode_Throws()
     {
         var exam = ExamOf(CourseWith(), Mc(1));
@@ -834,6 +851,9 @@ public class ExamRulesTests
         Assert.Equal("upcoming", ExamRules.Status(e, DateTime.UtcNow));
         e.IsOpen = true;
         Assert.Equal("open", ExamRules.Status(e, DateTime.UtcNow));
+        e.IsOpen = false;
+        e.ClosedAt = DateTime.UtcNow;
+        Assert.Equal("closed", ExamRules.Status(e, DateTime.UtcNow));
     }
 
     [Theory]

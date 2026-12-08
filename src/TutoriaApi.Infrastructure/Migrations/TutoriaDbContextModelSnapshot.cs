@@ -1446,6 +1446,9 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnType("character varying(20)")
                         .HasDefaultValue("schedule");
 
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("ClosesAt")
                         .HasColumnType("timestamp with time zone");
 
