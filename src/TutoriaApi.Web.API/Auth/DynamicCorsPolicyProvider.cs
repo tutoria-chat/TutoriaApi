@@ -20,6 +20,8 @@ public class DynamicCorsPolicyProvider : ICorsPolicyProvider
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials()
+            // Lets the dashboard read the file name of downloads (Provas grade exports).
+            .WithExposedHeaders("Content-Disposition")
             .Build();
     }
 
