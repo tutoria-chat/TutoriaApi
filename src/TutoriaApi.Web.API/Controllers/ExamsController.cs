@@ -500,7 +500,17 @@ public class ExamsController : ControllerBase
         JsonElement? draft = null;
         if (!string.IsNullOrWhiteSpace(ans?.AiDraftJson))
         {
-            try { draft = JsonDocument.Parse(ans!.AiDraftJson!).RootElement.Clone(); }
+            try
+            {
+                // Audit fields (model, who asked) stay in the database, never on staff screens.
+                var node = System.Text.Json.Nodes.JsonNode.Parse(ans!.AiDraftJson!);
+                if (node is System.Text.Json.Nodes.JsonObject obj)
+                {
+                    obj.Remove("model");
+                    obj.Remove("requested_by_user_id");
+                }
+                draft = JsonSerializer.SerializeToElement(node);
+            }
             catch (JsonException) { }
         }
         var hasAnswer = ans != null && (ans.SelectedOptionIndex != null || !string.IsNullOrWhiteSpace(ans.TextAnswer));
