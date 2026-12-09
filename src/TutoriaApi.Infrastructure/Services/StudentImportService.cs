@@ -2,12 +2,10 @@ using System.Globalization;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using ExcelDataReader;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using OfficeOpenXml;
 using TutoriaApi.Core.Entities;
 using TutoriaApi.Core.Exceptions;
 using TutoriaApi.Core.Interfaces;
@@ -17,13 +15,6 @@ namespace TutoriaApi.Infrastructure.Services;
 
 public class StudentImportService : IStudentImportService
 {
-    static StudentImportService()
-    {
-        // ExcelDataReader needs legacy code pages (Windows-1252 etc.) to decode
-        // strings in old .xls (BIFF) files on .NET Core. Register once.
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-    }
-
     private readonly TutoriaDbContext _context;
     private readonly ICourseRepository _courseRepository;
     private readonly IStudentCourseRepository _studentCourseRepository;
@@ -586,63 +577,27 @@ public class StudentImportService : IStudentImportService
         return rows;
     }
 
-    private async Task<List<StudentImportRow>> ParseXlsxAsync(IFormFile file, bool requireEmail = true)
-    {
-        // Set EPPlus license context for non-commercial use
-        ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+    private Task<List<StudentImportRow>> ParseXlsxAsync(IFormFile file, bool requireEmail = true)
+        => ParseSpreadsheetAsync(file, "XLSX file contains no worksheets or is empty", requireEmail);
 
+    private Task<List<StudentImportRow>> ParseXlsAsync(IFormFile file, bool requireEmail = true)
+        => ParseSpreadsheetAsync(file, "XLS file contains no worksheets or is empty", requireEmail);
+
+    /// <summary>
+    /// .xlsx and legacy .xls (BIFF) both go through ExcelDataReader (MIT): the first
+    /// worksheet is read row by row into a plain string grid (cells formatted and
+    /// trimmed by SpreadsheetGridReader), then mapped by BuildRowsFromGridAsync.
+    /// </summary>
+    private async Task<List<StudentImportRow>> ParseSpreadsheetAsync(
+        IFormFile file, string emptyMessage, bool requireEmail)
+    {
         using var stream = new MemoryStream();
         await file.CopyToAsync(stream);
         stream.Position = 0;
 
-        using var package = new ExcelPackage(stream);
-        var worksheet = package.Workbook.Worksheets.FirstOrDefault();
-        if (worksheet == null || worksheet.Dimension == null)
-            throw new StudentImportException(
-                StudentImportErrorCodes.EmptyFile,
-                "XLSX file contains no worksheets or is empty");
-
-        var rowCount = worksheet.Dimension.Rows;
-        var colCount = worksheet.Dimension.Columns;
-
-        // Read the sheet into a plain string grid, then share the mapping/row logic
-        // with the .xls and (indirectly) CSV paths.
-        var grid = new List<List<string>>();
-        for (int row = 1; row <= rowCount; row++)
-        {
-            var rowValues = new List<string>(colCount);
-            for (int col = 1; col <= colCount; col++)
-                rowValues.Add(worksheet.Cells[row, col].Text?.Trim() ?? string.Empty);
-            grid.Add(rowValues);
-        }
-
-        return await BuildRowsFromGridAsync(grid, requireEmail);
-    }
-
-    private async Task<List<StudentImportRow>> ParseXlsAsync(IFormFile file, bool requireEmail = true)
-    {
-        // Legacy .xls (BIFF) — EPPlus can't read these, so use ExcelDataReader.
-        using var stream = new MemoryStream();
-        await file.CopyToAsync(stream);
-        stream.Position = 0;
-
-        using var excelReader = ExcelReaderFactory.CreateReader(stream);
-
-        // Read the first worksheet row-by-row into a plain string grid (avoids the
-        // extra ExcelDataReader.DataSet package).
-        var grid = new List<List<string>>();
-        while (excelReader.Read())
-        {
-            var rowValues = new List<string>(excelReader.FieldCount);
-            for (int col = 0; col < excelReader.FieldCount; col++)
-                rowValues.Add(excelReader.GetValue(col)?.ToString()?.Trim() ?? string.Empty);
-            grid.Add(rowValues);
-        }
-
+        var grid = SpreadsheetGridReader.ReadFirstSheet(stream);
         if (grid.Count == 0)
-            throw new StudentImportException(
-                StudentImportErrorCodes.EmptyFile,
-                "XLS file contains no worksheets or is empty");
+            throw new StudentImportException(StudentImportErrorCodes.EmptyFile, emptyMessage);
 
         return await BuildRowsFromGridAsync(grid, requireEmail);
     }
@@ -650,7 +605,7 @@ public class StudentImportService : IStudentImportService
     /// <summary>
     /// Shared spreadsheet handling: first row = headers, remaining rows = data.
     /// Maps columns and builds import rows, skipping blank rows. Used by both the
-    /// .xlsx (EPPlus) and .xls (ExcelDataReader) parsers so they behave identically.
+    /// .xlsx and .xls parsers so they behave identically.
     /// </summary>
     private async Task<List<StudentImportRow>> BuildRowsFromGridAsync(List<List<string>> grid, bool requireEmail = true)
     {
