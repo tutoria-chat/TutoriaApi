@@ -316,6 +316,21 @@ public class GradeDeliveryTests
     }
 
     [Fact]
+    public async Task Rest_ReleasedButReopenedBeforeSending_IsSkipped()
+    {
+        var exam = ExamWithUniversity();
+        var attempt = Released(1, 3, 8);
+        attempt.ReleasedAt = null; // the professor reopened it before the job ran
+        var row = Row(14, "rest", 3, 1, evt: "released");
+        Due(exam, new List<ExamAttempt> { attempt }, row);
+
+        await Service().ProcessPendingAsync();
+
+        Assert.Equal("skipped", row.Status);
+        Assert.Empty(_http.Requests);
+    }
+
+    [Fact]
     public async Task Lti_BestScoreToMatchedStudent_UnmatchedSkipped()
     {
         var exam = ExamWithUniversity(push: false);

@@ -162,6 +162,13 @@ public class GradeDeliveryService : IGradeDeliveryService
             Finish(d, GradeDeliveryRules.StatusSkipped, null, "Tentativa não existe mais.");
             return;
         }
+        // Reopened before this send went out: the "withdrawn" queued by the reopen tells the
+        // institution; sending a "released" with no grade would only confuse it.
+        if (d.Event == GradeDeliveryRules.EventReleased && attempt.ReleasedAt == null)
+        {
+            Finish(d, GradeDeliveryRules.StatusSkipped, null, "A correção foi reaberta antes do envio.");
+            return;
+        }
 
         var payload = BuildRestPayload(d, exam, attempt, matriculas.GetValueOrDefault(attempt.StudentId));
         var (status, error) = await PostSignedAsync(university!, $"exam.grade_{d.Event}", $"tgd_{d.Id}", payload);

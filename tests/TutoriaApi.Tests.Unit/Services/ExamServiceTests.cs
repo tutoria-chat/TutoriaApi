@@ -1082,6 +1082,22 @@ public class ExamServiceTests
     }
 
     [Fact]
+    public async Task QuestionChanges_AreAuditLogged()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam);
+        _repo.Setup(r => r.AddQuestionAsync(It.IsAny<ExamQuestion>())).ReturnsAsync((ExamQuestion q) => { q.Id = 9; return q; });
+
+        await _service.AddQuestionAsync(7, McInput(), Professor);
+        await _service.DeleteQuestionAsync(7, 2, Professor);
+
+        _audit.Verify(a => a.LogAsync(2, "prof", 10, "AddExamQuestion", "ExamQuestion", 9, "P1",
+            It.IsAny<Dictionary<string, (object?, object?)>>()), Times.Once);
+        _audit.Verify(a => a.LogAsync(2, "prof", 10, "DeleteExamQuestion", "ExamQuestion", 2, "P1",
+            It.IsAny<Dictionary<string, (object?, object?)>>()), Times.Once);
+    }
+
+    [Fact]
     public void AiExtensionAlone_IsNotFlagged()
     {
         Assert.False(ExamRules.IsFlagged(new IntegritySummary { AiExtension = 1 }));

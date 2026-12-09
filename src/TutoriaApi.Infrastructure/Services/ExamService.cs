@@ -141,7 +141,12 @@ public class ExamService : IExamService
         EnsureAttemptsStillValid(exam, question);
         question.BankMatchQuizId = await CheckBankAsync(exam.CourseId, question.Text, input.AcknowledgeBankMatch);
         question.Position = exam.Questions.Count == 0 ? 1 : exam.Questions.Max(q => q.Position) + 1;
-        return await _exams.AddQuestionAsync(question);
+        var added = await _exams.AddQuestionAsync(question);
+        await AuditQuestionAsync(currentUser, exam, "AddExamQuestion", added, new()
+        {
+            ["Type"] = (null, added.Type), ["Points"] = (null, added.Points), ["BankMatchQuizId"] = (null, added.BankMatchQuizId),
+        });
+        return added;
     }
 
     public async Task<ExamQuestion> UpdateQuestionAsync(int examId, int questionId, ExamQuestionInput input, User currentUser)
@@ -151,6 +156,7 @@ public class ExamService : IExamService
         var question = exam.Questions.FirstOrDefault(q => q.Id == questionId)
             ?? throw new KeyNotFoundException("Questão não encontrada");
         var oldText = question.Text;
+        var before = (question.Type, question.Points, question.CorrectOptionIndex);
         ApplyQuestion(question, input);
         EnsureAttemptsStillValid(exam, question);
         // Only a changed statement is checked again: an unchanged one was already accepted.
@@ -158,6 +164,13 @@ public class ExamService : IExamService
             question.BankMatchQuizId = await CheckBankAsync(exam.CourseId, question.Text, input.AcknowledgeBankMatch);
         question.UpdatedAt = DateTime.UtcNow;
         await _exams.SaveChangesAsync();
+        await AuditQuestionAsync(currentUser, exam, "UpdateExamQuestion", question, new()
+        {
+            ["TextChanged"] = (null, ExamRules.Normalize(oldText) != ExamRules.Normalize(question.Text)),
+            ["Type"] = (before.Type, question.Type),
+            ["Points"] = (before.Points, question.Points),
+            ["CorrectOptionIndex"] = (before.CorrectOptionIndex, question.CorrectOptionIndex),
+        });
         return question;
     }
 
@@ -173,6 +186,19 @@ public class ExamService : IExamService
         foreach (var q in exam.Questions.OrderBy(q => q.Position)) q.Position = pos++;
         if (exam.Questions.Count == 0) { exam.IsVisible = false; exam.IsOpen = false; }
         await _exams.SaveChangesAsync();
+        await AuditQuestionAsync(currentUser, exam, "DeleteExamQuestion", question, new()
+        {
+            ["Type"] = (question.Type, null), ["Points"] = (question.Points, null),
+        });
+    }
+
+    /// <summary>Traceability of what students are graded on (who changed which question, when).</summary>
+    private Task AuditQuestionAsync(User currentUser, Exam exam, string action, ExamQuestion q,
+        Dictionary<string, (object?, object?)> changes)
+    {
+        changes["ExamId"] = (null, exam.Id);
+        return _audit.LogAsync(currentUser.UserId, currentUser.Username, exam.Course.UniversityId, action,
+            "ExamQuestion", q.Id, exam.Title, changes);
     }
 
     public async Task<List<ExamQuestion>> ReorderQuestionsAsync(int examId, List<int> questionIds, User currentUser)
@@ -225,6 +251,12 @@ public class ExamService : IExamService
             });
         }
         await _exams.AddQuestionsAsync(created);
+        await _audit.LogAsync(currentUser.UserId, currentUser.Username, exam.Course.UniversityId, "ImportExamQuestionsFromBank",
+            "Exam", exam.Id, exam.Title, new()
+            {
+                ["QuizIds"] = (null, string.Join(",", quizIds)),
+                ["Imported"] = (null, created.Count),
+            });
         return created;
     }
 
