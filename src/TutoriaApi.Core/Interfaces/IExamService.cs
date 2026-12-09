@@ -62,7 +62,8 @@ public record ExamAttemptRow(ExamAttempt Attempt, string StudentName, string? Ma
 public record IntegritySummaryView(Utilities.IntegritySummary Summary, bool Flagged);
 
 /// <summary>One question of an attempt under review, in the exam's order; Answer null = left blank (no row yet).</summary>
-public record ExamReviewItem(ExamQuestion Question, ExamAnswer? Answer);
+/// <summary>ReadRequired = read-first applies (open answer, MEC institution); ReadByMe = the current reviewer read it.</summary>
+public record ExamReviewItem(ExamQuestion Question, ExamAnswer? Answer, bool ReadRequired = false, bool ReadByMe = false);
 
 public record ExamAttemptReview(
     Exam Exam, ExamAttempt Attempt, string StudentName, string? Matricula, IntegritySummaryView Integrity,
@@ -137,7 +138,7 @@ public record ExamGradebookRow(
 
 /// <summary>One row per attempt. Score = the professor's confirmed grade (null until approved).</summary>
 public record ExamGradebook(
-    int ExamId, string Title, string CourseName, string CourseCode, decimal MaxScore,
+    int ExamId, int UniversityId, string Title, string CourseName, string CourseCode, decimal MaxScore,
     List<ExamGradebookQuestion> Questions, List<ExamGradebookRow> Rows);
 
 public record ExamExportFile(byte[] Content, string ContentType, string FileName);

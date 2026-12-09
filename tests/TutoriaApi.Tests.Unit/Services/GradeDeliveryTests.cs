@@ -78,7 +78,7 @@ public class GradeDeliveryTests
         var row = new ExamGradebookRow(3, name, "2024001", 70, 1, "submitted", "approved",
             new DateTime(2026, 12, 8, 15, 0, 0, DateTimeKind.Utc), 7.5m, 10m, 75m, null, false,
             new Dictionary<int, decimal?> { [1] = 5m, [2] = 2.5m });
-        return new ExamGradebook(7, "P1 — Direito Penal", "Direito Penal", "DP1", 10m,
+        return new ExamGradebook(7, 10, "P1 — Direito Penal", "Direito Penal", "DP1", 10m,
             new List<ExamGradebookQuestion> { new(1, 1, "open", 5m), new(2, 2, "multiple_choice", 5m) },
             new List<ExamGradebookRow> { row });
     }
@@ -90,8 +90,9 @@ public class GradeDeliveryTests
         var bytes = ExamExport.Csv(ExamExport.Header(book), book.Rows.Select(r => ExamExport.Row(book, r)).ToList());
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes.Take(3));
         var text = Encoding.UTF8.GetString(bytes.Skip(3).ToArray());
-        Assert.StartsWith("Matrícula;Nome;Tentativa;Situação;Entregue em;Q1 (5 pts);Q2 (5 pts);Nota;Máximo;%", text);
-        Assert.Contains("2024001;Ana Lima;1;Corrigida;08/12/2026 12:00;5;2,5;7,5;10;75;;Não", text);
+        Assert.StartsWith("Matrícula;Nome;Tentativa;Situação;Entregue em;Q1 (5 pts);Q2 (5 pts);Nota;Máximo;%;Liberada em\r\n".Replace("\r\n", Environment.NewLine), text);
+        Assert.Contains("2024001;Ana Lima;1;Corrigida;08/12/2026 12:00;5;2,5;7,5;10;75;", text);
+        Assert.DoesNotContain("integridade", text); // signals never leave in grade files
     }
 
     [Fact]

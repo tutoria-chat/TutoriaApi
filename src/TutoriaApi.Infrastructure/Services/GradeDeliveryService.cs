@@ -182,10 +182,12 @@ public class GradeDeliveryService : IGradeDeliveryService
             institution = new { id = exam.Course.UniversityId },
             course = new { id = exam.CourseId, code = exam.Course.Code, name = exam.Course.Name },
             exam = new { id = exam.Id, title = exam.Title },
+            // Data minimisation: the matrícula identifies the student; the name only when there is none.
             student = new
             {
                 matricula,
-                name = attempt.Student == null ? null : $"{attempt.Student.FirstName} {attempt.Student.LastName}".Trim(),
+                name = !string.IsNullOrWhiteSpace(matricula) || attempt.Student == null
+                    ? null : $"{attempt.Student.FirstName} {attempt.Student.LastName}".Trim(),
             },
             attempt = new { id = attempt.Id, number = attempt.AttemptNumber, submittedAt = attempt.SubmittedAt },
             grade = released

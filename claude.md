@@ -883,6 +883,13 @@ students who sign up and log in themselves:
   attempts, autosave, integrity signals, MC auto-score, and the tutor lock (423 `exam_in_progress`).
   `ExamRules.Status` is mirrored there — keep both in sync. Deploy this migration before tutoria-api.
 - Integrity data are signals, never verdicts (Resolução CNE/CP 1/2026): nothing is sanctioned automatically.
+- CNE review 2026-12-09 (owner decisions): at every education institution (non-corporate), in ANY grading mode,
+  an answered open question is confirmed only by a reviewer who marked it read (`ExamAnswer.AnswerReadByUserId ==`
+  current user; `ExamRules.ReadRequired`); approve refuses unread answered open questions (409 `read_first`); the
+  review payload hides `aiDraft`/`suggestedPoints` until `readByMe`. Professors (non-admin) work only on Provas of
+  courses they're assigned to (ProfessorCourses); managers/tutors/coordinators keep the institution. An installed AI
+  extension is listed but doesn't set "Vale conferir". Grade files never carry integrity signals, and per-question
+  points of open answers appear only once confirmed. Every answer confirmation is audit-logged (`ReviewExamAnswer`).
 - Phase 2 (migration `AddExamReview`): human review in the dashboard's separate window. Per answer the professor gives
   points + comment and ticks "Conferida" (`ExamAnswer.ReviewedPoints/ReviewedAt`, blank questions get a row on
   review); `approve` only when every question of the attempt is checked (409 `review_incomplete`), sums

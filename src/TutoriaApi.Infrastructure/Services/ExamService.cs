@@ -22,11 +22,16 @@ public class ExamService : IExamService
     private readonly IEmailService _email;
     private readonly IAuditLogService _audit;
     private readonly IGradeDeliveryService _gradeDeliveries;
+    private readonly IProfessorCourseRepository _professorCourses;
+    private readonly IUserRepository _users;
     private readonly ILogger<ExamService> _logger;
 
     public ExamService(IExamRepository exams, ICourseRepository courses, IEmailService email,
-        IAuditLogService audit, IGradeDeliveryService gradeDeliveries, ILogger<ExamService> logger)
+        IAuditLogService audit, IGradeDeliveryService gradeDeliveries, IProfessorCourseRepository professorCourses,
+        IUserRepository users, ILogger<ExamService> logger)
     {
+        _professorCourses = professorCourses;
+        _users = users;
         _exams = exams;
         _courses = courses;
         _email = email;
@@ -54,7 +59,7 @@ public class ExamService : IExamService
     {
         var exam = await _exams.GetDetailAsync(id);
         if (exam == null) return null;
-        EnsureAccess(exam.Course, currentUser);
+        await EnsureAccessAsync(exam.Course, currentUser);
         return await DetailAsync(exam);
     }
 
@@ -263,7 +268,7 @@ public class ExamService : IExamService
         var exam = await LoadAsync(examId, currentUser);
         var attempt = await _exams.GetAttemptForReviewAsync(examId, attemptId)
             ?? throw new KeyNotFoundException("Tentativa não encontrada");
-        return await ReviewAsync(exam, attempt);
+        return await ReviewAsync(exam, attempt, currentUser);
     }
 
     public async Task<ExamReviewItem> ReviewAnswerAsync(int examId, int attemptId, int questionId, decimal? points,
@@ -297,16 +302,21 @@ public class ExamService : IExamService
             attempt.Answers.Add(answer);
             _exams.AddAnswer(answer);
         }
-        if (answerRead && answer.AnswerReadAt == null)
+        // Each reviewer reads for themselves: a second professor marks it read again.
+        if (answerRead && answer.AnswerReadByUserId != currentUser.UserId)
         {
             answer.AnswerReadAt = now;
             answer.AnswerReadByUserId = currentUser.UserId;
         }
-        // Guarded score (MEC institution): an open answer is ticked only after the professor
-        // confirmed reading it whole — the suggestion is never a shortcut (CNE/CP 1/2026 Art. 40 §4).
-        if (reviewed && question.Type == ExamRules.TypeOpen && answer.AnswerReadAt == null
-            && ExamRules.AssistantMode(exam.Course.University) == ExamRules.AssistantGuardedScore)
+        // MEC institution, any mode: an open answer is confirmed only by someone who read it whole
+        // (CNE/CP 1/2026 Art. 40 §4) — the assistant is never a shortcut.
+        // A blank answer has nothing to read.
+        var readRequired = ExamRules.ReadRequired(exam.Course.University, question)
+            && !string.IsNullOrWhiteSpace(answer.TextAnswer);
+        if (reviewed && readRequired && answer.AnswerReadByUserId != currentUser.UserId)
             throw new ExamReviewException("read_first", "Confirme que leu a resposta inteira antes de marcar como conferida.");
+
+        var before = (answer.ReviewedPoints, Reviewed: answer.ReviewedAt != null);
 
         answer.ReviewedPoints = points == null ? null : Math.Round(points.Value, 2);
         answer.ReviewerComment = comment;
@@ -317,7 +327,20 @@ public class ExamService : IExamService
             : null;
         answer.UpdatedAt = now;
         await _exams.SaveChangesAsync();
-        return new ExamReviewItem(question, answer);
+        // Traceability: every confirmation (and un-confirmation) of an answer, with points before/after.
+        if (reviewed || before.Reviewed)
+        {
+            await _audit.LogAsync(currentUser.UserId, currentUser.Username, exam.Course.UniversityId,
+                reviewed ? "ReviewExamAnswer" : "UnreviewExamAnswer", "ExamAttempt", attempt.Id, exam.Title, new()
+                {
+                    ["QuestionId"] = (null, questionId),
+                    ["Points"] = (before.ReviewedPoints, answer.ReviewedPoints),
+                    ["ReadByReviewer"] = (null, answer.AnswerReadByUserId == currentUser.UserId),
+                    ["SuggestedPoints"] = (null, answer.SuggestedPoints),
+                    ["SuggestionDecision"] = (null, answer.SuggestionDecision),
+                });
+        }
+        return Item(exam, question, answer, currentUser);
     }
 
     public async Task<ExamAttemptReview> ApproveAttemptAsync(int examId, int attemptId, string? comment, User currentUser)
@@ -332,6 +355,13 @@ public class ExamService : IExamService
         if (missing > 0)
             throw new ExamReviewException("review_incomplete",
                 missing == 1 ? "Falta conferir 1 questão." : $"Faltam conferir {missing} questões.", missing);
+        // MEC institution: every answered open question was read whole before being confirmed
+        // (also covers ticks made before the rule applied to this institution).
+        var unread = questions.Count(q => ExamRules.ReadRequired(exam.Course.University, q)
+            && answers.TryGetValue(q.Id, out var a) && !string.IsNullOrWhiteSpace(a.TextAnswer) && a.AnswerReadAt == null);
+        if (unread > 0)
+            throw new ExamReviewException("read_first",
+                unread == 1 ? "Falta marcar 1 resposta como lida." : $"Faltam marcar {unread} respostas como lidas.", unread);
         comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
         if (comment is { Length: > 4000 }) throw new ArgumentException("O comentário pode ter no máximo 4000 caracteres.");
 
@@ -351,7 +381,7 @@ public class ExamService : IExamService
                 ["FinalScore"] = (null, attempt.FinalScore),
                 ["MaxScore"] = (null, attempt.MaxScore),
             });
-        return await ReviewAsync(exam, attempt);
+        return await ReviewAsync(exam, attempt, currentUser);
     }
 
     public async Task<ExamAttemptReview> ReopenAttemptAsync(int examId, int attemptId, User currentUser)
@@ -379,7 +409,7 @@ public class ExamService : IExamService
         {
             await _gradeDeliveries.EnqueueAsync(exam, new[] { attempt }, GradeDeliveryRules.EventWithdrawn);
         }
-        return await ReviewAsync(exam, attempt);
+        return await ReviewAsync(exam, attempt, currentUser);
     }
 
     public async Task<int> ReleaseAsync(int examId, List<int>? attemptIds, User currentUser)
@@ -507,7 +537,7 @@ public class ExamService : IExamService
         return attempt;
     }
 
-    private async Task<ExamAttemptReview> ReviewAsync(Exam exam, ExamAttempt attempt)
+    private async Task<ExamAttemptReview> ReviewAsync(Exam exam, ExamAttempt attempt, User currentUser)
     {
         var events = await _exams.GetIntegrityEventsAsync(new[] { attempt.Id });
         var summary = IntegritySummary.From(events);
@@ -517,7 +547,7 @@ public class ExamService : IExamService
             .Where(i => i != null).Select(i => i!.Value).Distinct().ToList());
         var answers = attempt.Answers.ToDictionary(a => a.QuestionId);
         var items = QuestionsOf(exam, attempt)
-            .Select(q => new ExamReviewItem(q, answers.GetValueOrDefault(q.Id)))
+            .Select(q => Item(exam, q, answers.GetValueOrDefault(q.Id), currentUser))
             .ToList();
         var name = attempt.Student == null ? $"#{attempt.StudentId}" : $"{attempt.Student.FirstName} {attempt.Student.LastName}".Trim();
         return new ExamAttemptReview(exam, attempt, name, matricula,
@@ -527,6 +557,10 @@ public class ExamService : IExamService
             attempt.ApprovedByUserId is { } ab ? names.GetValueOrDefault(ab) : null,
             attempt.ReleasedByUserId is { } rb ? names.GetValueOrDefault(rb) : null);
     }
+
+    private static ExamReviewItem Item(Exam exam, ExamQuestion q, ExamAnswer? a, User currentUser)
+        => new(q, a, ExamRules.ReadRequired(exam.Course.University, q),
+            a?.AnswerReadByUserId != null && a.AnswerReadByUserId == currentUser.UserId);
 
     // ---------------- PINs ----------------
 
@@ -619,6 +653,8 @@ public class ExamService : IExamService
         pin.FailedAttempts = 0;
         pin.LockedUntil = null;
         await _exams.UpsertPinsAsync(new[] { pin });
+        await _audit.LogAsync(currentUser.UserId, currentUser.Username, course.UniversityId, "UnlockExamPin",
+            "User", studentId, null, new() { ["CourseId"] = (null, courseId) });
     }
 
     // ---------------- helpers ----------------
@@ -631,11 +667,15 @@ public class ExamService : IExamService
     {
         var course = await _courses.GetWithDetailsAsync(courseId)
             ?? throw new KeyNotFoundException($"Course {courseId} not found");
-        EnsureAccess(course, currentUser);
+        await EnsureAccessAsync(course, currentUser);
         return course;
     }
 
-    private static void EnsureAccess(Course course, User currentUser)
+    /// <summary>
+    /// Super admins: any course. Managers, tutors and coordinators: their institution. Professors:
+    /// only courses they are assigned to (unless institution admin) — Provas carry academic weight.
+    /// </summary>
+    private async Task EnsureAccessAsync(Course course, User currentUser)
     {
         if (currentUser.UserType != UserTypes.SuperAdmin)
         {
@@ -644,6 +684,14 @@ public class ExamService : IExamService
                 throw new UnauthorizedAccessException("Access denied");
             if (course.UniversityId != currentUser.UniversityId)
                 throw new UnauthorizedAccessException("Access denied: course belongs to a different university");
+            if (currentUser.UserType == UserTypes.Professor
+                && !await _professorCourses.IsProfessorAssignedToCourseAsync(currentUser.UserId, course.Id))
+            {
+                // The DB decides institution admin (a token can outlive a demotion).
+                var me = await _users.GetByIdAsync(currentUser.UserId);
+                if (me?.IsAdmin != true || me.UniversityId != course.UniversityId)
+                    throw new UnauthorizedAccessException("Access denied: professor not assigned to this course");
+            }
         }
         if (course.University is not { HasExams: true })
             throw new ExamsNotContractedException();
@@ -669,8 +717,14 @@ public class ExamService : IExamService
         var rows = attempts.Select(a =>
         {
             var mine = byAttempt.GetValueOrDefault(a.Id) ?? new();
+            var confirmed = a.ReviewStatus == ExamRules.ReviewApproved;
+            // Only points a person confirmed (the answer ticked "Conferida", or the whole correction
+            // confirmed): a draft can hold an assistant's suggestion nobody has checked yet
+            // (CNE/CP 1/2026 Art. 40 §4). Multiple choice keeps its answer-key points.
             var points = questions.ToDictionary(q => q.Id,
-                q => mine.FirstOrDefault(x => x.QuestionId == q.Id) is { } ans ? ans.ReviewedPoints ?? ans.AutoPoints : null);
+                q => mine.FirstOrDefault(x => x.QuestionId == q.Id) is not { } ans ? null
+                    : ans.ReviewedAt != null || confirmed ? ans.ReviewedPoints ?? ans.AutoPoints
+                    : q.Type == ExamRules.TypeOpen ? null : ans.AutoPoints);
             var max = a.MaxScore ?? examMax;
             var score = a.ReviewStatus == ExamRules.ReviewApproved ? a.FinalScore : null;
             return new ExamGradebookRow(
@@ -682,7 +736,7 @@ public class ExamService : IExamService
                 a.ReleasedAt, flagged.GetValueOrDefault(a.Id), points);
         }).ToList();
 
-        return new ExamGradebook(exam.Id, exam.Title, exam.Course.Name, exam.Course.Code, examMax,
+        return new ExamGradebook(exam.Id, exam.Course.UniversityId, exam.Title, exam.Course.Name, exam.Course.Code, examMax,
             questions.Select(q => new ExamGradebookQuestion(q.Id, q.Position, q.Type, q.Points)).ToList(), rows);
     }
 
@@ -694,7 +748,7 @@ public class ExamService : IExamService
         var header = ExamExport.Header(book);
         var rows = book.Rows.Select(r => ExamExport.Row(book, r)).ToList();
         var name = ExamExport.FileName(book, format);
-        await _audit.LogAsync(currentUser.UserId, currentUser.Username, null, "ExportExamGrades", "Exam", book.ExamId,
+        await _audit.LogAsync(currentUser.UserId, currentUser.Username, book.UniversityId, "ExportExamGrades", "Exam", book.ExamId,
             book.Title, new() { ["Format"] = (null, format), ["Rows"] = (null, rows.Count) });
         return format == "csv"
             ? new ExamExportFile(ExamExport.Csv(header, rows), "text/csv; charset=utf-8", name)
@@ -720,7 +774,7 @@ public class ExamService : IExamService
     private async Task<Exam> LoadAsync(int id, User currentUser)
     {
         var exam = await _exams.GetDetailAsync(id) ?? throw new KeyNotFoundException("Prova não encontrada");
-        EnsureAccess(exam.Course, currentUser);
+        await EnsureAccessAsync(exam.Course, currentUser);
         return exam;
     }
 

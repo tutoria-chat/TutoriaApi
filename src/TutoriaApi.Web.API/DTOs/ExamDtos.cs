@@ -188,6 +188,10 @@ public class ExamAnswerReviewDto
     public decimal? SuggestedPoints { get; set; }
     /// <summary>"accepted" or "changed" once ticked, when there was a suggestion.</summary>
     public string? SuggestionDecision { get; set; }
+    /// <summary>Open answer at a MEC institution: read whole before the assistant or "Conferida".</summary>
+    public bool ReadRequired { get; set; }
+    /// <summary>The current reviewer marked this answer read (aiDraft/suggestedPoints are null until then when ReadRequired).</summary>
+    public bool ReadByMe { get; set; }
 }
 
 public class ExamReviewQuestionDto

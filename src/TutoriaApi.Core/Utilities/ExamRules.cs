@@ -115,8 +115,19 @@ public static class ExamRules
         return Regex.Replace(sb.ToString(), "\\s+", " ").Trim();
     }
 
+    /// <summary>
+    /// "Vale conferir": signals strong enough to suggest a look. An installed AI extension is listed
+    /// but doesn't flag on its own: it shows the extension exists, not that it was used.
+    /// </summary>
     public static bool IsFlagged(IntegritySummary s)
-        => s.Paste > 0 || s.KeylessInput > 0 || s.AiExtension > 0 || s.ConcurrentSession > 0 || s.LeftPageSeconds >= 30;
+        => s.Paste > 0 || s.KeylessInput > 0 || s.ConcurrentSession > 0 || s.LeftPageSeconds >= 30;
+
+    /// <summary>
+    /// At an education (MEC) institution, in any grading mode, an open answer is read whole by the
+    /// reviewer before the assistant helps on it or it is confirmed (CNE/CP 1/2026 Art. 40 §4).
+    /// </summary>
+    public static bool ReadRequired(University? university, ExamQuestion question)
+        => question.Type == TypeOpen && GradingModes.IsEducation(university);
 }
 
 /// <summary>Counts of integrity signals of one attempt.</summary>

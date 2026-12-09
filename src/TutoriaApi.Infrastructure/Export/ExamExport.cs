@@ -14,7 +14,9 @@ public static class ExamExport
     {
         var header = new List<string> { "Matrícula", "Nome", "Tentativa", "Situação", "Entregue em" };
         header.AddRange(book.Questions.Select(q => $"Q{q.Position} ({Number(q.Points)} pts)"));
-        header.AddRange(new[] { "Nota", "Máximo", "%", "Liberada em", "Sinais de integridade" });
+        // No integrity signals in grade files: they leave the platform without the "signal, not
+        // verdict" context (CNE/CP 1/2026 Art. 41 X); they stay on screen, labelled as signals.
+        header.AddRange(new[] { "Nota", "Máximo", "%", "Liberada em" });
         return header;
     }
 
@@ -22,7 +24,7 @@ public static class ExamExport
     {
         var row = new List<object?> { r.Matricula, r.Name, r.AttemptNumber, Situation(r), Local(r.SubmittedAt) };
         row.AddRange(book.Questions.Select(q => (object?)r.QuestionPoints.GetValueOrDefault(q.Id)));
-        row.AddRange(new object?[] { r.Score, r.MaxScore, r.Percent, Local(r.ReleasedAt), r.Flagged ? "Sim" : "Não" });
+        row.AddRange(new object?[] { r.Score, r.MaxScore, r.Percent, Local(r.ReleasedAt) });
         return row;
     }
 

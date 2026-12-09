@@ -504,6 +504,9 @@ public class ExamsController : ControllerBase
             catch (JsonException) { }
         }
         var hasAnswer = ans != null && (ans.SelectedOptionIndex != null || !string.IsNullOrWhiteSpace(ans.TextAnswer));
+        // MEC institution: nothing from the assistant reaches this reviewer before they read the
+        // whole answer themselves (CNE/CP 1/2026 Art. 40 §4).
+        var hideAssistant = item.ReadRequired && !item.ReadByMe;
         return new ExamReviewQuestionDto
         {
             QuestionId = q.Id,
@@ -525,13 +528,15 @@ public class ExamsController : ControllerBase
                 ReviewedPoints = ans?.ReviewedPoints,
                 ReviewerComment = ans?.ReviewerComment,
                 ReviewedAt = ans?.ReviewedAt,
-                AiDraft = draft,
+                AiDraft = hideAssistant ? null : draft,
                 AiDraftAt = ans?.AiDraftAt,
                 AiDraftCount = ans?.AiDraftCount ?? 0,
                 AiDraftsLeft = Math.Max(0, ExamRules.MaxAiDraftsPerAnswer - (ans?.AiDraftCount ?? 0)),
                 AnswerReadAt = ans?.AnswerReadAt,
-                SuggestedPoints = ans?.SuggestedPoints,
+                SuggestedPoints = hideAssistant ? null : ans?.SuggestedPoints,
                 SuggestionDecision = ans?.SuggestionDecision,
+                ReadRequired = item.ReadRequired,
+                ReadByMe = item.ReadByMe,
             },
         };
     }

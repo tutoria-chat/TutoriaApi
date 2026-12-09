@@ -42,11 +42,15 @@ public class ExamServiceTests
     };
 
     private readonly Mock<IGradeDeliveryService> _deliveries = new();
+    private readonly Mock<IProfessorCourseRepository> _professorCourses = new();
+    private readonly Mock<IUserRepository> _users = new();
 
     public ExamServiceTests()
     {
         _service = new ExamService(_repo.Object, _courses.Object, _email.Object, _audit.Object,
-            _deliveries.Object, Mock.Of<ILogger<ExamService>>());
+            _deliveries.Object, _professorCourses.Object, _users.Object, Mock.Of<ILogger<ExamService>>());
+        // The test professor teaches every course unless a test says otherwise.
+        _professorCourses.Setup(p => p.IsProfessorAssignedToCourseAsync(It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(true);
         _repo.Setup(r => r.GetAttemptCountsAsync(It.IsAny<IReadOnlyCollection<int>>()))
             .ReturnsAsync(new Dictionary<int, ExamAttemptCounts>());
         _repo.Setup(r => r.GetBankQuizzesAsync(It.IsAny<int>())).ReturnsAsync(new List<BankQuizRow>());
@@ -850,7 +854,8 @@ public class ExamServiceTests
         SetupExam(exam, hasAttempts: true);
         var attempt = SetupAttempt(exam, "expired",
             new ExamAnswer { QuestionId = 1, SelectedOptionIndex = 1, AutoPoints = 0, ReviewedPoints = 1, ReviewedAt = DateTime.UtcNow },
-            new ExamAnswer { QuestionId = 2, TextAnswer = "x", ReviewedPoints = 1.5m, ReviewedAt = DateTime.UtcNow });
+            new ExamAnswer { QuestionId = 2, TextAnswer = "x", ReviewedPoints = 1.5m, ReviewedAt = DateTime.UtcNow,
+                AnswerReadAt = DateTime.UtcNow, AnswerReadByUserId = 2 });
 
         var review = await _service.ApproveAttemptAsync(7, 70, " Bom trabalho ", Professor);
 
@@ -920,6 +925,143 @@ public class ExamServiceTests
     {
         for (var i = 0; i < 200; i++) Assert.Matches("^[0-9]{6}$", ExamService.NewPin());
     }
+    // ---------------- CNE/CP 1/2026 review (2026-12-09) ----------------
+
+    private static readonly User SecondProfessor = new()
+    {
+        UserId = 5, Username = "prof2", Email = "p2@t.com", FirstName = "Bia", LastName = "Prof",
+        UserType = "professor", UniversityId = 10,
+    };
+
+    [Fact]
+    public async Task ReadFirst_AppliesAtMecInstitution_InFeedbackModeToo()
+    {
+        var exam = ExamOf(CourseWith(), Open(2)); // university, feedback mode
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam, "submitted", new ExamAnswer { QuestionId = 2, TextAnswer = "Resposta" });
+
+        var ex = await Assert.ThrowsAsync<ExamReviewException>(
+            () => _service.ReviewAnswerAsync(7, 70, 2, 2, null, true, Professor));
+        Assert.Equal("read_first", ex.Code);
+
+        var item = await _service.ReviewAnswerAsync(7, 70, 2, 2, null, true, Professor, answerRead: true);
+        Assert.True(item.ReadRequired);
+        Assert.True(item.ReadByMe);
+    }
+
+    [Fact]
+    public async Task ReadFirst_IsPerReviewer()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        var answer = new ExamAnswer { QuestionId = 2, TextAnswer = "Resposta", AnswerReadAt = DateTime.UtcNow, AnswerReadByUserId = 2 };
+        SetupAttempt(exam, "submitted", answer);
+
+        // Professor 2 read it; professor 5 can't confirm on that read.
+        var ex = await Assert.ThrowsAsync<ExamReviewException>(
+            () => _service.ReviewAnswerAsync(7, 70, 2, 2, null, true, SecondProfessor));
+        Assert.Equal("read_first", ex.Code);
+
+        // Reading it themselves marks it read for them.
+        var item = await _service.ReviewAnswerAsync(7, 70, 2, 2, null, true, SecondProfessor, answerRead: true);
+        Assert.True(item.ReadByMe);
+        Assert.Equal(5, answer.AnswerReadByUserId);
+    }
+
+    [Fact]
+    public async Task ReadFirst_NotForCorporateOrBlankAnswers()
+    {
+        var corporate = CourseWith();
+        corporate.University!.InstitutionType = "corporate";
+        var exam = ExamOf(corporate, Open(2));
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam, "submitted", new ExamAnswer { QuestionId = 2, TextAnswer = "Resposta" });
+        var item = await _service.ReviewAnswerAsync(7, 70, 2, 2, null, true, Professor);
+        Assert.False(item.ReadRequired);
+    }
+
+    [Fact]
+    public async Task Approve_RefusesUnreadOpenAnswerAtMecInstitution()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam, "submitted",
+            new ExamAnswer { QuestionId = 2, TextAnswer = "x", ReviewedPoints = 1, ReviewedAt = DateTime.UtcNow });
+
+        var ex = await Assert.ThrowsAsync<ExamReviewException>(() => _service.ApproveAttemptAsync(7, 70, null, Professor));
+        Assert.Equal("read_first", ex.Code);
+    }
+
+    [Fact]
+    public async Task ReviewAnswer_IsAuditLogged()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        SetupAttempt(exam, "submitted", new ExamAnswer { QuestionId = 2, TextAnswer = "Resposta" });
+
+        await _service.ReviewAnswerAsync(7, 70, 2, 1.5m, null, true, Professor, answerRead: true);
+
+        _audit.Verify(a => a.LogAsync(2, "prof", 10, "ReviewExamAnswer", "ExamAttempt", 70, "P1",
+            It.IsAny<Dictionary<string, (object?, object?)>>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Professor_OnlyAssignedCourses_UnlessInstitutionAdmin()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam);
+        _professorCourses.Setup(p => p.IsProfessorAssignedToCourseAsync(2, 5)).ReturnsAsync(false);
+        _users.Setup(u => u.GetByIdAsync(2)).ReturnsAsync(new User
+        {
+            UserId = 2, Username = "prof", Email = "prof@t.com", FirstName = "Ana", LastName = "Prof",
+            UserType = "professor", UniversityId = 10, IsAdmin = false,
+        });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.GetGradebookAsync(7, Professor));
+
+        _users.Setup(u => u.GetByIdAsync(2)).ReturnsAsync(new User
+        {
+            UserId = 2, Username = "prof", Email = "prof@t.com", FirstName = "Ana", LastName = "Prof",
+            UserType = "professor", UniversityId = 10, IsAdmin = true,
+        });
+        _repo.Setup(r => r.GetAttemptsWithStudentAsync(7)).ReturnsAsync(new List<ExamAttempt>());
+        _repo.Setup(r => r.GetAnswersOfExamAsync(7)).ReturnsAsync(new List<ExamAnswer>());
+        _repo.Setup(r => r.GetIntegrityEventsAsync(It.IsAny<IReadOnlyCollection<int>>())).ReturnsAsync(new List<ExamIntegrityEvent>());
+        _repo.Setup(r => r.GetMatriculasAsync(10, It.IsAny<IReadOnlyCollection<int>>())).ReturnsAsync(new Dictionary<int, string?>());
+        var book = await _service.GetGradebookAsync(7, Professor);
+        Assert.Empty(book.Rows);
+    }
+
+    [Fact]
+    public async Task Gradebook_OnlyConfirmedPointsOfOpenAnswers()
+    {
+        var exam = ExamOf(CourseWith(), Mc(1, 1), Open(2, 2), Open(3, 3));
+        SetupExam(exam, hasAttempts: true);
+        var attempt = new ExamAttempt { Id = 70, ExamId = 7, StudentId = 3, AttemptNumber = 1, Status = "submitted",
+            ReviewStatus = "pending", QuestionOrderJson = "[]" };
+        _repo.Setup(r => r.GetAttemptsWithStudentAsync(7)).ReturnsAsync(new List<ExamAttempt> { attempt });
+        _repo.Setup(r => r.GetAnswersOfExamAsync(7)).ReturnsAsync(new List<ExamAnswer>
+        {
+            new() { AttemptId = 70, QuestionId = 1, AutoPoints = 1 },
+            new() { AttemptId = 70, QuestionId = 2, TextAnswer = "a", ReviewedPoints = 2, ReviewedAt = DateTime.UtcNow },
+            new() { AttemptId = 70, QuestionId = 3, TextAnswer = "b", ReviewedPoints = 2 }, // draft, e.g. a prefilled suggestion
+        });
+        _repo.Setup(r => r.GetIntegrityEventsAsync(It.IsAny<IReadOnlyCollection<int>>())).ReturnsAsync(new List<ExamIntegrityEvent>());
+        _repo.Setup(r => r.GetMatriculasAsync(10, It.IsAny<IReadOnlyCollection<int>>())).ReturnsAsync(new Dictionary<int, string?>());
+
+        var row = Assert.Single((await _service.GetGradebookAsync(7, Professor)).Rows);
+
+        Assert.Equal(1m, row.QuestionPoints[1]);
+        Assert.Equal(2m, row.QuestionPoints[2]);
+        Assert.Null(row.QuestionPoints[3]);
+        Assert.Null(row.Score);
+    }
+
+    [Fact]
+    public void AiExtensionAlone_IsNotFlagged()
+    {
+        Assert.False(ExamRules.IsFlagged(new IntegritySummary { AiExtension = 1 }));
+        Assert.True(ExamRules.IsFlagged(new IntegritySummary { Paste = 1 }));
+    }
 }
 
 public class ExamRulesTests
@@ -978,4 +1120,5 @@ public class ExamRulesTests
         a.DeadlineAt = null;
         Assert.Equal("in_progress", ExamRules.EffectiveAttemptStatus(a, DateTime.UtcNow));
     }
+
 }

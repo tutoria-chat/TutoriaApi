@@ -48,8 +48,9 @@ public static class GradingModes
         => Effective(university, trustedCaller) == Score && IsEducation(university);
 
     /// <summary>
-    /// The mode a grading job actually runs with. Score only when the university is
-    /// corporate, has score mode on, and the caller is trusted for it: a signed-in
+    /// The mode a grading job actually runs with. Score only when the university has score mode
+    /// on (corporate, or a MEC institution with the safeguards attestation: guarded score), and
+    /// the caller is trusted for it: a signed-in
     /// dashboard user or the institution's own key — never the legacy shared key,
     /// which works for every institution and has leaked before.
     /// </summary>
