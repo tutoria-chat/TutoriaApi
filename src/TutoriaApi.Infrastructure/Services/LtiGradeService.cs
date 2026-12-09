@@ -65,7 +65,7 @@ public class LtiGradeService : ILtiGradeService
         if (!response.IsSuccessStatusCode)
             throw new LtiGradeException($"O AVA recusou o token ({(int)response.StatusCode}): {Short(body)}", (int)response.StatusCode);
 
-        var token = JsonNode.Parse(body)?["access_token"]?.GetValue<string>()
+        var token = Str(JsonNode.Parse(body)?["access_token"])
             ?? throw new LtiGradeException("O AVA respondeu sem access_token.");
         return new LtiGradeSession(mapping, token, scopes.Contains(ScopeLineItem), scopes.Contains(ScopeRoster));
     }
@@ -82,8 +82,8 @@ public class LtiGradeService : ILtiGradeService
             if (status is >= 200 and < 300)
             {
                 var found = JsonNode.Parse(body) as JsonArray;
-                var match = found?.FirstOrDefault(n => n?["resourceId"]?.GetValue<string>() == resourceId);
-                if (match?["id"]?.GetValue<string>() is { } id) return id;
+                var match = found?.FirstOrDefault(n => Str(n?["resourceId"]) == resourceId);
+                if (Str(match?["id"]) is { } id) return id;
             }
             else
             {
@@ -95,17 +95,17 @@ public class LtiGradeService : ILtiGradeService
             throw new LtiGradeException("O AVA não permite criar a coluna de nota desta prova (escopo lineitem).", permanent: true);
 
         using var post = Request(HttpMethod.Post, lineItems, session.Token, null);
-        post.Content = new StringContent(JsonSerializer.Serialize(new
+        post.Content = JsonContent(new
         {
             scoreMaximum = maxScore,
             label = Short(label, 200),
             resourceId,
             tag = "tutoria-prova",
-        }), Encoding.UTF8, "application/vnd.ims.lis.v2.lineitem+json");
+        }, "application/vnd.ims.lis.v2.lineitem+json");
         var (createStatus, created) = await SendAsync(post);
         if (createStatus is < 200 or >= 300)
             throw new LtiGradeException($"O AVA não criou a coluna de nota ({createStatus}): {Short(created)}", createStatus);
-        return JsonNode.Parse(created)?["id"]?.GetValue<string>()
+        return Str(JsonNode.Parse(created)?["id"])
             ?? throw new LtiGradeException("O AVA criou a coluna de nota sem devolver o id.");
     }
 
@@ -129,11 +129,11 @@ public class LtiGradeService : ILtiGradeService
             {
                 foreach (var m in list)
                 {
-                    var userId = m?["user_id"]?.GetValue<string>();
+                    var userId = Str(m?["user_id"]);
                     if (string.IsNullOrEmpty(userId)) continue;
                     members.Add(new LtiMember(userId,
-                        m?["lis_person_sourcedid"]?.GetValue<string>(),
-                        m?["email"]?.GetValue<string>()));
+                        Str(m?["lis_person_sourcedid"]),
+                        Str(m?["email"])));
                 }
             }
             url = NextLink(response.Headers);
@@ -147,7 +147,7 @@ public class LtiGradeService : ILtiGradeService
         var payload = new Dictionary<string, object?>
         {
             ["userId"] = userId,
-            ["timestamp"] = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffzzz"),
+            ["timestamp"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
         };
         if (score.HasValue)
         {
@@ -162,7 +162,7 @@ public class LtiGradeService : ILtiGradeService
             payload["activityProgress"] = "Submitted";
             payload["gradingProgress"] = "PendingManual";
         }
-        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/vnd.ims.lis.v1.score+json");
+        req.Content = JsonContent(payload, "application/vnd.ims.lis.v1.score+json");
         var (status, body) = await SendAsync(req);
         if (status is < 200 or >= 300)
             throw new LtiGradeException($"O AVA recusou a nota ({status}): {Short(body)}", status);
@@ -217,6 +217,14 @@ public class LtiGradeService : ILtiGradeService
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
+    /// <summary>JSON body with the bare IMS media type: Moodle compares it exactly, so no "; charset=utf-8".</summary>
+    private static StringContent JsonContent(object payload, string mediaType)
+    {
+        var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8);
+        content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+        return content;
+    }
+
     private static HttpRequestMessage Request(HttpMethod method, string url, string token, string? accept)
     {
         var req = new HttpRequestMessage(method, url);
@@ -231,6 +239,15 @@ public class LtiGradeService : ILtiGradeService
         using var response = await client.SendAsync(req);
         return ((int)response.StatusCode, await response.Content.ReadAsStringAsync());
     }
+
+    /// <summary>A JSON value as text: LMSs send ids as strings or numbers (Moodle's NRPS user_id is a number).</summary>
+    public static string? Str(JsonNode? node) => node switch
+    {
+        null => null,
+        JsonValue v when v.TryGetValue<string>(out var text) => text,
+        JsonValue v => v.ToJsonString(),
+        _ => null,
+    };
 
     private static string Short(string? text, int max = 300) => Core.Utilities.GradeDeliveryRules.Truncate(text, max);
 }

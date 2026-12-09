@@ -142,6 +142,15 @@ public class GradeDeliveryTests
     }
 
     [Fact]
+    public void LmsIds_StringOrNumber()
+    {
+        // Moodle's NRPS sends user_id as a number.
+        Assert.Equal("47", LtiGradeService.Str(System.Text.Json.Nodes.JsonNode.Parse("{\"user_id\":47}")!["user_id"]));
+        Assert.Equal("abc", LtiGradeService.Str(System.Text.Json.Nodes.JsonNode.Parse("{\"user_id\":\"abc\"}")!["user_id"]));
+        Assert.Null(LtiGradeService.Str(null));
+    }
+
+    [Fact]
     public void Member_MatchedByMatriculaThenEmail()
     {
         var members = new[] { new LtiMember("u1", "2024001", "a@x.com"), new LtiMember("u2", null, "b@x.com") };
