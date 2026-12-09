@@ -32,21 +32,3 @@ public class LtiOptions
     /// </summary>
     public int EphemeralTokenMinutes { get; set; } = 240;
 }
-
-/// <summary>
-/// Release toggles. Bound from the "FeatureToggles" section.
-/// </summary>
-public class FeatureToggles
-{
-    public const string SectionName = "FeatureToggles";
-
-    /// <summary>
-    /// Enables the LTI 1.3 tool endpoints. When false the endpoints return 404 so a
-    /// half-configured deployment cannot be probed.
-    ///
-    /// Default OFF: the launch flow currently lands a student in the chat widget,
-    /// which is not the intended use of LTI here. Leave it off until the launch is
-    /// repointed at a professor-facing flow.
-    /// </summary>
-    public bool LtiEnabled { get; set; } = false;
-}

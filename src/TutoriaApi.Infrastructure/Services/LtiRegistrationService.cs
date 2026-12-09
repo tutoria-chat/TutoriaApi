@@ -20,7 +20,6 @@ public class LtiRegistrationService : ILtiRegistrationService
     private readonly ILtiContextMappingRepository _contextMappings;
     private readonly ICourseRepository _courses;
     private readonly LtiOptions _options;
-    private readonly FeatureToggles _features;
     private readonly ILogger<LtiRegistrationService> _logger;
 
     public LtiRegistrationService(
@@ -28,14 +27,12 @@ public class LtiRegistrationService : ILtiRegistrationService
         ILtiContextMappingRepository contextMappings,
         ICourseRepository courses,
         IOptions<LtiOptions> options,
-        IOptions<FeatureToggles> features,
         ILogger<LtiRegistrationService> logger)
     {
         _registrations = registrations;
         _contextMappings = contextMappings;
         _courses = courses;
         _options = options.Value;
-        _features = features.Value;
         _logger = logger;
     }
 
@@ -53,7 +50,7 @@ public class LtiRegistrationService : ILtiRegistrationService
             LoginUrl = $"{baseUrl}/api/lti/login",
             LaunchUrl = $"{baseUrl}/api/lti/launch",
             JwksUrl = $"{baseUrl}/api/lti/.well-known/jwks.json",
-            Enabled = _features.LtiEnabled,
+            Enabled = true, // LTI is always on (the feature flag was removed 2026-12-09); kept for older dashboards
         };
     }
 

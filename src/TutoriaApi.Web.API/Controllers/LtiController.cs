@@ -26,18 +26,15 @@ public class LtiController : ControllerBase
 {
     private readonly ILtiService _ltiService;
     private readonly LtiOptions _options;
-    private readonly FeatureToggles _features;
     private readonly ILogger<LtiController> _logger;
 
     public LtiController(
         ILtiService ltiService,
         IOptions<LtiOptions> options,
-        IOptions<FeatureToggles> features,
         ILogger<LtiController> logger)
     {
         _ltiService = ltiService;
         _options = options.Value;
-        _features = features.Value;
         _logger = logger;
     }
 
@@ -51,10 +48,6 @@ public class LtiController : ControllerBase
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromQuery] LtiLoginRequest query, [FromForm] LtiLoginRequest? form = null)
     {
-        if (!_features.LtiEnabled)
-        {
-            return NotFound();
-        }
 
         // Parameters may arrive in the query string or the form body.
         var request = !string.IsNullOrWhiteSpace(form?.Iss) ? form : query;
@@ -95,10 +88,6 @@ public class LtiController : ControllerBase
     public async Task<IActionResult> Launch([FromForm(Name = "id_token")] string? idToken,
                                             [FromForm(Name = "state")] string? state)
     {
-        if (!_features.LtiEnabled)
-        {
-            return NotFound();
-        }
 
         try
         {
@@ -154,10 +143,6 @@ public class LtiController : ControllerBase
     [HttpGet("jwks.json")]
     public async Task<IActionResult> Jwks()
     {
-        if (!_features.LtiEnabled)
-        {
-            return NotFound();
-        }
 
         try
         {

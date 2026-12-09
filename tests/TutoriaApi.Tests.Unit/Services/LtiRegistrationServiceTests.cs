@@ -47,7 +47,6 @@ public class LtiRegistrationServiceTests
             _contextMappings.Object,
             _courses.Object,
             Options.Create(new LtiOptions { ToolBaseUrl = null }),
-            Options.Create(new FeatureToggles { LtiEnabled = true }),
             _logger.Object);
     }
 
@@ -72,7 +71,6 @@ public class LtiRegistrationServiceTests
         var service = new LtiRegistrationService(
             _registrations.Object, _contextMappings.Object, _courses.Object,
             Options.Create(new LtiOptions { ToolBaseUrl = "https://public.tutoria.tec.br/" }),
-            Options.Create(new FeatureToggles { LtiEnabled = true }),
             _logger.Object);
 
         var info = service.GetSetupInfo("https://internal.local");
