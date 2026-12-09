@@ -499,6 +499,20 @@ public class ExamService : IExamService
                 ["AttemptId"] = (null, appeal.AttemptId),
                 ["StudentId"] = (null, appeal.StudentId),
             });
+        // Tell the student (contest channel, CNE/CP 1/2026): only that it was answered; they read it in the widget.
+        var student = appeal.Attempt?.Student;
+        if (!string.IsNullOrWhiteSpace(student?.Email) && student.Email.Contains('@'))
+        {
+            try
+            {
+                await _email.SendExamAppealAnsweredEmailAsync(student.Email, $"{student.FirstName} {student.LastName}".Trim(),
+                    exam.Title, exam.Course.Name, exam.Course.University?.Name ?? "", student.LanguagePreference ?? "pt-br");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not e-mail the appeal answer notice to student {StudentId}", appeal.StudentId);
+            }
+        }
         var matricula = (await _exams.GetMatriculasAsync(exam.Course.UniversityId, new[] { appeal.StudentId }))
             .GetValueOrDefault(appeal.StudentId);
         return ToAppealView(exam, appeal, matricula);

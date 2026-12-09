@@ -835,6 +835,31 @@ public class ExamServiceTests
     }
 
     [Fact]
+    public async Task RespondAppeal_EmailsTheStudent_WithoutTheReply_AndNeverFailsOnEmail()
+    {
+        var exam = ExamOf(CourseWith(), Open(2));
+        SetupExam(exam, hasAttempts: true);
+        var appeal = new ExamGradeAppeal
+        {
+            Id = 5, AttemptId = 70, StudentId = 3, Message = "Revisar",
+            Attempt = new ExamAttempt { Id = 70, ExamId = 7, Student = Student, QuestionOrderJson = "[]" },
+        };
+        _repo.Setup(r => r.GetAppealAsync(7, 5)).ReturnsAsync(appeal);
+        _repo.Setup(r => r.GetMatriculasAsync(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<int>>()))
+            .ReturnsAsync(new Dictionary<int, string?>());
+
+        await _service.RespondAppealAsync(7, 5, "Nota mantida.", Professor);
+        _email.Verify(e => e.SendExamAppealAnsweredEmailAsync("stu@t.com", "A S", "P1", "Direito Penal", "Uni", "pt-br"), Times.Once);
+
+        // A mail outage never blocks the professor's answer.
+        _email.Setup(e => e.SendExamAppealAnsweredEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>())).ThrowsAsync(new Exception("smtp down"));
+        var view = await _service.RespondAppealAsync(7, 5, "Nota revista.", Professor);
+        Assert.Equal("Nota revista.", appeal.Response);
+        Assert.NotNull(view);
+    }
+
+    [Fact]
     public async Task Approve_MissingChecks_RefusesWithCount()
     {
         var exam = ExamOf(CourseWith(), Mc(1, 1), Open(2, 2));

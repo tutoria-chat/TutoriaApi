@@ -112,6 +112,13 @@ public interface IEmailService
         string toEmail, string toName, string pin, string courseName, string universityName, string languageCode = "pt-br");
 
     /// <summary>
+    /// Tells a student the professor answered their contestation of a Provas correction. The reply
+    /// itself is not in the e-mail: the student reads it in the Provas tab of the widget.
+    /// </summary>
+    Task SendExamAppealAnsweredEmailAsync(
+        string toEmail, string toName, string examTitle, string courseName, string universityName, string languageCode = "pt-br");
+
+    /// <summary>
     /// Daily alert to an assigned professor: the course has an access key but
     /// no students for 3+ days. Links to the course page (where "course not in
     /// use" stops the alerts).
