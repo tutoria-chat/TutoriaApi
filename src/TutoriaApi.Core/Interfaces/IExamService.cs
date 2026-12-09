@@ -111,6 +111,13 @@ public interface IExamService
     Task<ExamAssistantReport> GetAssistantReportAsync(int examId, User currentUser);
     Task<List<ExamAppealView>> GetAppealsAsync(int examId, User currentUser);
     Task<ExamAppealView> RespondAppealAsync(int examId, int appealId, string response, User currentUser);
+
+    // Phase 3: exports and sending released grades out (REST + LTI AGS)
+    Task<ExamGradebook> GetGradebookAsync(int examId, User currentUser);
+    /// <summary>format "csv" or "xlsx".</summary>
+    Task<ExamExportFile> ExportAsync(int examId, string format, User currentUser);
+    Task<GradeDeliveryOverview> GetGradeDeliveriesAsync(int examId, User currentUser);
+    Task<int> RetryGradeDeliveriesAsync(int examId, User currentUser);
     Task<Dictionary<int, int>> GetOpenAppealCountsAsync(IReadOnlyCollection<int> attemptIds);
     Task<ExamAttemptReview> ApproveAttemptAsync(int examId, int attemptId, string? comment, User currentUser);
     Task<ExamAttemptReview> ReopenAttemptAsync(int examId, int attemptId, User currentUser);
@@ -120,3 +127,17 @@ public interface IExamService
     Task<List<ExamPinIssued>> GeneratePinsAsync(int courseId, List<int>? studentIds, bool regenerate, bool sendEmail, User currentUser);
     Task UnlockPinAsync(int courseId, int studentId, User currentUser);
 }
+
+public record ExamGradebookQuestion(int Id, int Position, string Type, decimal Points);
+
+public record ExamGradebookRow(
+    int StudentId, string Name, string? Matricula, int AttemptId, int AttemptNumber, string Status,
+    string ReviewStatus, DateTime? SubmittedAt, decimal? Score, decimal MaxScore, decimal? Percent,
+    DateTime? ReleasedAt, bool Flagged, Dictionary<int, decimal?> QuestionPoints);
+
+/// <summary>One row per attempt. Score = the professor's confirmed grade (null until approved).</summary>
+public record ExamGradebook(
+    int ExamId, string Title, string CourseName, string CourseCode, decimal MaxScore,
+    List<ExamGradebookQuestion> Questions, List<ExamGradebookRow> Rows);
+
+public record ExamExportFile(byte[] Content, string ContentType, string FileName);

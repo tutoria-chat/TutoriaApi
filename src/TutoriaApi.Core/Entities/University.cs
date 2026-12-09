@@ -89,6 +89,17 @@ public class University : BaseEntity
     public DateTime? ScoreAttestedAt { get; set; }
     public int? ScoreAttestedByUserId { get; set; }
 
+    /// <summary>
+    /// Provas "Avançado": released grades are POSTed to this https URL of the institution's own
+    /// system, signed with HMAC-SHA256 (see <see cref="Utilities.GradePush"/>). The secret is never
+    /// stored: it is derived from the server key + GradePushSecretVersion (0 = none generated yet).
+    /// </summary>
+    public string? GradePushUrl { get; set; }
+    public bool GradePushEnabled { get; set; }
+    public int GradePushSecretVersion { get; set; }
+    /// <summary>Last 4 characters of the current secret, to recognise it in the dashboard.</summary>
+    public string? GradePushSecretHint { get; set; }
+
     // Navigation properties
     public UniversityPersonalization? Personalization { get; set; }
     public ICollection<Course> Courses { get; set; } = new List<Course>();

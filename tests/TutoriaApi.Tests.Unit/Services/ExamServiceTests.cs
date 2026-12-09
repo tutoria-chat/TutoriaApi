@@ -41,10 +41,12 @@ public class ExamServiceTests
         UserType = "student", UniversityId = 10,
     };
 
+    private readonly Mock<IGradeDeliveryService> _deliveries = new();
+
     public ExamServiceTests()
     {
         _service = new ExamService(_repo.Object, _courses.Object, _email.Object, _audit.Object,
-            Mock.Of<ILogger<ExamService>>());
+            _deliveries.Object, Mock.Of<ILogger<ExamService>>());
         _repo.Setup(r => r.GetAttemptCountsAsync(It.IsAny<IReadOnlyCollection<int>>()))
             .ReturnsAsync(new Dictionary<int, ExamAttemptCounts>());
         _repo.Setup(r => r.GetBankQuizzesAsync(It.IsAny<int>())).ReturnsAsync(new List<BankQuizRow>());
@@ -877,7 +879,9 @@ public class ExamServiceTests
 
         Assert.Equal("pending", attempt.ReviewStatus);
         Assert.Null(attempt.ReleasedAt);
-        Assert.Null(attempt.ApprovedAt);
+        Assert.Null(attempt.ApprovedAt);        // The institution's system / LMS gradebook are told the grade left.
+        _deliveries.Verify(d => d.EnqueueAsync(exam, It.Is<IReadOnlyCollection<ExamAttempt>>(l => l.Single() == attempt),
+            "withdrawn"), Times.Once);
     }
 
     [Fact]
@@ -894,7 +898,8 @@ public class ExamServiceTests
 
         Assert.Equal(1, released);
         Assert.NotNull(approved.ReleasedAt);
-        Assert.Null(pending.ReleasedAt);
+        Assert.Null(pending.ReleasedAt);        _deliveries.Verify(d => d.EnqueueAsync(exam, It.Is<IReadOnlyCollection<ExamAttempt>>(l => l.Single() == approved),
+            "released"), Times.Once);
     }
 
     [Fact]

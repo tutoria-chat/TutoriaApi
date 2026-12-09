@@ -1801,6 +1801,85 @@ namespace TutoriaApi.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.ExamGradeDelivery", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("AttemptId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Event")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("ExamId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int?>("LtiContextMappingId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ResponseStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("pending");
+
+                    b.Property<int>("StudentId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExamId", "CreatedAt");
+
+                    b.HasIndex("Status", "NextAttemptAt");
+
+                    b.ToTable("ExamGradeDeliveries", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExamGradeDeliveries_Channel", "\"Channel\" IN ('rest','lti')");
+
+                            t.HasCheckConstraint("CK_ExamGradeDeliveries_Event", "\"Event\" IN ('released','withdrawn')");
+
+                            t.HasCheckConstraint("CK_ExamGradeDeliveries_Status", "\"Status\" IN ('pending','sent','failed','skipped')");
+                        });
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.ExamIntegrityEvent", b =>
                 {
                     b.Property<long>("Id")
@@ -2450,6 +2529,16 @@ namespace TutoriaApi.Infrastructure.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AgsLineItemsUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("AgsLineItemsUrl");
+
+                    b.Property<string>("AgsScopes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("AgsScopes");
+
                     b.Property<string>("ContextId")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -2481,6 +2570,11 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Property<int>("LtiRegistrationId")
                         .HasColumnType("integer")
                         .HasColumnName("LtiRegistrationId");
+
+                    b.Property<string>("NrpsMembershipsUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("NrpsMembershipsUrl");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -4694,6 +4788,28 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("Description");
 
+                    b.Property<bool>("GradePushEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("GradePushEnabled");
+
+                    b.Property<string>("GradePushSecretHint")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("GradePushSecretHint");
+
+                    b.Property<int>("GradePushSecretVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("GradePushSecretVersion");
+
+                    b.Property<string>("GradePushUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("GradePushUrl");
+
                     b.Property<int>("GradingDailyReanalysisLimit")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -5636,6 +5752,17 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Attempt");
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.ExamGradeDelivery", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.Exam", "Exam")
+                        .WithMany()
+                        .HasForeignKey("ExamId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Exam");
                 });
 
             modelBuilder.Entity("TutoriaApi.Core.Entities.ExamIntegrityEvent", b =>

@@ -77,4 +77,33 @@ public class LtiContextMappingRepository : Repository<LtiContextMapping>, ILtiCo
             .OrderByDescending(m => m.LastSeenAt)
             .ToListAsync();
     }
+
+    public async Task UpdateServiceEndpointsAsync(
+        LtiContextMapping mapping, string? lineItemsUrl, string? scopes, string? membershipsUrl)
+    {
+        if (mapping.AgsLineItemsUrl == lineItemsUrl && mapping.AgsScopes == scopes
+            && mapping.NrpsMembershipsUrl == membershipsUrl)
+        {
+            return;
+        }
+
+        mapping.AgsLineItemsUrl = lineItemsUrl;
+        mapping.AgsScopes = scopes;
+        mapping.NrpsMembershipsUrl = membershipsUrl;
+        mapping.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task<List<LtiContextMapping>> GetGradebookTargetsAsync(int courseId)
+    {
+        return await _dbSet
+            .Include(m => m.LtiRegistration)
+            .Where(m => m.CourseId == courseId && m.AgsLineItemsUrl != null && m.LtiRegistration.IsActive)
+            .ToListAsync();
+    }
+
+    public async Task<LtiContextMapping?> GetWithRegistrationAsync(int id)
+    {
+        return await _dbSet.Include(m => m.LtiRegistration).FirstOrDefaultAsync(m => m.Id == id);
+    }
 }

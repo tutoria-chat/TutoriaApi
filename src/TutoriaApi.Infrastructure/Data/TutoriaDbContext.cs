@@ -112,6 +112,7 @@ public class TutoriaDbContext : DbContext
     public DbSet<ExamAttempt> ExamAttempts { get; set; }
     public DbSet<ExamAnswer> ExamAnswers { get; set; }
     public DbSet<ExamGradeAppeal> ExamGradeAppeals { get; set; }
+    public DbSet<ExamGradeDelivery> ExamGradeDeliveries { get; set; }
     public DbSet<ExamIntegrityEvent> ExamIntegrityEvents { get; set; }
     public DbSet<CourseEvent> CourseEvents { get; set; }
     public DbSet<CourseEventReminderLog> CourseEventReminderLogs { get; set; }
@@ -192,6 +193,10 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.GradingModeChangedAt).HasColumnName("GradingModeChangedAt");
             entity.Property(e => e.GradingModeChangedByUserId).HasColumnName("GradingModeChangedByUserId");
             entity.Property(e => e.GradingModeContractRef).HasColumnName("GradingModeContractRef").HasMaxLength(255);
+            entity.Property(e => e.GradePushUrl).HasColumnName("GradePushUrl").HasMaxLength(500);
+            entity.Property(e => e.GradePushEnabled).HasColumnName("GradePushEnabled").HasDefaultValue(false);
+            entity.Property(e => e.GradePushSecretVersion).HasColumnName("GradePushSecretVersion").HasDefaultValue(0);
+            entity.Property(e => e.GradePushSecretHint).HasColumnName("GradePushSecretHint").HasMaxLength(8);
             // CNE/CP 1/2026: an AI-suggested grade at a MEC institution is high risk and needs the
             // institution's safeguards attestation. The database refuses score mode on a non-corporate
             // institution without one.
@@ -1583,6 +1588,25 @@ public class TutoriaDbContext : DbContext
             entity.HasCheckConstraint("CK_ExamGradeAppeals_Status", "\"Status\" IN ('open','answered')");
         });
 
+        modelBuilder.Entity<ExamGradeDelivery>(entity =>
+        {
+            entity.ToTable("ExamGradeDeliveries");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Channel).HasMaxLength(10).IsRequired();
+            entity.Property(e => e.Event).HasMaxLength(20).IsRequired();
+            entity.Property(e => e.Status).HasMaxLength(20).IsRequired()
+                .HasDefaultValue(TutoriaApi.Core.Utilities.GradeDeliveryRules.StatusPending);
+            entity.Property(e => e.LastError).HasMaxLength(1000);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()");
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()");
+            entity.HasIndex(e => new { e.Status, e.NextAttemptAt });
+            entity.HasIndex(e => new { e.ExamId, e.CreatedAt });
+            entity.HasOne(e => e.Exam).WithMany().HasForeignKey(e => e.ExamId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasCheckConstraint("CK_ExamGradeDeliveries_Channel", "\"Channel\" IN ('rest','lti')");
+            entity.HasCheckConstraint("CK_ExamGradeDeliveries_Event", "\"Event\" IN ('released','withdrawn')");
+            entity.HasCheckConstraint("CK_ExamGradeDeliveries_Status", "\"Status\" IN ('pending','sent','failed','skipped')");
+        });
+
         modelBuilder.Entity<ExamIntegrityEvent>(entity =>
         {
             entity.ToTable("ExamIntegrityEvents");
@@ -1791,6 +1815,9 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.ContextTitle).HasColumnName("ContextTitle").HasMaxLength(255);
             entity.Property(e => e.ContextLabel).HasColumnName("ContextLabel").HasMaxLength(255);
             entity.Property(e => e.LastSeenAt).HasColumnName("LastSeenAt");
+            entity.Property(e => e.AgsLineItemsUrl).HasColumnName("AgsLineItemsUrl").HasMaxLength(1000);
+            entity.Property(e => e.AgsScopes).HasColumnName("AgsScopes").HasMaxLength(1000);
+            entity.Property(e => e.NrpsMembershipsUrl).HasColumnName("NrpsMembershipsUrl").HasMaxLength(1000);
             entity.Property(e => e.CreatedAt).HasColumnName("CreatedAt");
             entity.Property(e => e.UpdatedAt).HasColumnName("UpdatedAt");
 

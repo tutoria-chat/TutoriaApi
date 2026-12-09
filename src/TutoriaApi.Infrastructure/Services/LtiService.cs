@@ -263,6 +263,24 @@ public class LtiService : ILtiService
         {
             result.ContextMapping = await _contextMappings.GetOrCreateAsync(
                 registration.Id, result.ContextId, result.ContextTitle, result.ContextLabel);
+
+            // Grade passback (AGS) and roster (NRPS) endpoints of this LMS course, used to
+            // send released Provas grades to the LMS gradebook.
+            var ags = GetJsonObject(jwt, LtiClaims.Ags);
+            var nrps = GetJsonObject(jwt, LtiClaims.Nrps);
+            var lineItems = ReadString(ags, "lineitems");
+            string? scopes = null;
+            if (ags is { ValueKind: JsonValueKind.Object } a && a.TryGetProperty("scope", out var scope)
+                && scope.ValueKind == JsonValueKind.Array)
+            {
+                scopes = string.Join(" ", scope.EnumerateArray()
+                    .Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()));
+            }
+            if (lineItems != null || ReadString(nrps, "context_memberships_url") != null)
+            {
+                await _contextMappings.UpdateServiceEndpointsAsync(result.ContextMapping,
+                    lineItems, scopes, ReadString(nrps, "context_memberships_url"));
+            }
         }
 
         if (result.IsDeepLinkingRequest)

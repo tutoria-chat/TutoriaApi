@@ -48,6 +48,16 @@ public class LtiContextMapping : BaseEntity
 
     public DateTime? LastSeenAt { get; set; }
 
+    /// <summary>
+    /// LTI Assignment and Grade Services: the course's line items URL and the scopes the
+    /// platform granted, from the AGS claim of the latest launch. Null = the LMS doesn't offer
+    /// grade passback for this course (Provas grades then stay in Tutoria / exports / REST).
+    /// </summary>
+    public string? AgsLineItemsUrl { get; set; }
+    public string? AgsScopes { get; set; }
+    /// <summary>Names and Role Provisioning: the course roster URL, used to find each student's LMS user id.</summary>
+    public string? NrpsMembershipsUrl { get; set; }
+
     // Navigation properties
     public LtiRegistration LtiRegistration { get; set; } = null!;
     public Course? Course { get; set; }

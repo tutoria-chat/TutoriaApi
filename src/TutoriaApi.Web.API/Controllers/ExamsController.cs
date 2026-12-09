@@ -216,6 +216,31 @@ public class ExamsController : ControllerBase
             Released = await _exams.ReleaseAsync(id, request?.AttemptIds, user),
         }));
 
+    // ---------------- phase 3: exports + grade deliveries ----------------
+
+    /// <summary>One row per attempt with per-question points; the dashboard builds the PDF from it.</summary>
+    [HttpGet("{id:int}/gradebook")]
+    public Task<IActionResult> Gradebook(int id)
+        => Run(async user => Ok(await _exams.GetGradebookAsync(id, user)));
+
+    /// <summary>Grade export as a file: format=csv (Excel in Portuguese) or xlsx.</summary>
+    [HttpGet("{id:int}/export")]
+    public Task<IActionResult> Export(int id, [FromQuery] string format = "xlsx")
+        => Run(async user =>
+        {
+            var file = await _exams.ExportAsync(id, format, user);
+            return File(file.Content, file.ContentType, file.FileName);
+        });
+
+    /// <summary>Sends of released grades to the institution's system (REST) and the LMS gradebook (LTI).</summary>
+    [HttpGet("{id:int}/grade-deliveries")]
+    public Task<IActionResult> GradeDeliveries(int id)
+        => Run(async user => Ok(await _exams.GetGradeDeliveriesAsync(id, user)));
+
+    [HttpPost("{id:int}/grade-deliveries/retry")]
+    public Task<IActionResult> RetryGradeDeliveries(int id)
+        => Run(async user => Ok(new { requeued = await _exams.RetryGradeDeliveriesAsync(id, user) }));
+
     [HttpGet("pins")]
     public Task<IActionResult> Pins([FromQuery] int courseId)
         => Run(async user =>

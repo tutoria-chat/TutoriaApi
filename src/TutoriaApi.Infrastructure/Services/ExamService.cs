@@ -5,6 +5,7 @@ using TutoriaApi.Core.Constants;
 using TutoriaApi.Core.Entities;
 using TutoriaApi.Core.Interfaces;
 using TutoriaApi.Core.Utilities;
+using TutoriaApi.Infrastructure.Export;
 
 namespace TutoriaApi.Infrastructure.Services;
 
@@ -20,15 +21,17 @@ public class ExamService : IExamService
     private readonly ICourseRepository _courses;
     private readonly IEmailService _email;
     private readonly IAuditLogService _audit;
+    private readonly IGradeDeliveryService _gradeDeliveries;
     private readonly ILogger<ExamService> _logger;
 
     public ExamService(IExamRepository exams, ICourseRepository courses, IEmailService email,
-        IAuditLogService audit, ILogger<ExamService> logger)
+        IAuditLogService audit, IGradeDeliveryService gradeDeliveries, ILogger<ExamService> logger)
     {
         _exams = exams;
         _courses = courses;
         _email = email;
         _audit = audit;
+        _gradeDeliveries = gradeDeliveries;
         _logger = logger;
     }
 
@@ -372,6 +375,10 @@ public class ExamService : IExamService
                 ["StudentId"] = (null, attempt.StudentId),
                 ["WasReleased"] = (wasReleased, false),
             });
+        if (wasReleased)
+        {
+            await _gradeDeliveries.EnqueueAsync(exam, new[] { attempt }, GradeDeliveryRules.EventWithdrawn);
+        }
         return await ReviewAsync(exam, attempt);
     }
 
@@ -406,6 +413,8 @@ public class ExamService : IExamService
                 ["Released"] = (null, toRelease.Count),
                 ["AttemptIds"] = (null, string.Join(",", toRelease.Select(a => a.Id))),
             });
+        // The institution's system and the LMS gradebook get them in the background.
+        await _gradeDeliveries.EnqueueAsync(exam, toRelease, GradeDeliveryRules.EventReleased);
         return toRelease.Count;
     }
 
@@ -638,6 +647,74 @@ public class ExamService : IExamService
         }
         if (course.University is not { HasExams: true })
             throw new ExamsNotContractedException();
+    }
+
+    // ---------------- phase 3: exports + grade deliveries ----------------
+
+    public async Task<ExamGradebook> GetGradebookAsync(int examId, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        var attempts = await _exams.GetAttemptsWithStudentAsync(examId);
+        var answers = await _exams.GetAnswersOfExamAsync(examId);
+        var events = await _exams.GetIntegrityEventsAsync(attempts.Select(a => a.Id).ToList());
+        var flagged = events.GroupBy(e => e.AttemptId)
+            .ToDictionary(g => g.Key, g => ExamRules.IsFlagged(IntegritySummary.From(g.ToList())));
+        var matriculas = await _exams.GetMatriculasAsync(exam.Course.UniversityId,
+            attempts.Select(a => a.StudentId).Distinct().ToList());
+        var questions = exam.Questions.OrderBy(q => q.Position).ToList();
+        var examMax = questions.Sum(q => q.Points);
+        var byAttempt = answers.GroupBy(a => a.AttemptId).ToDictionary(g => g.Key, g => g.ToList());
+        var now = DateTime.UtcNow;
+
+        var rows = attempts.Select(a =>
+        {
+            var mine = byAttempt.GetValueOrDefault(a.Id) ?? new();
+            var points = questions.ToDictionary(q => q.Id,
+                q => mine.FirstOrDefault(x => x.QuestionId == q.Id) is { } ans ? ans.ReviewedPoints ?? ans.AutoPoints : null);
+            var max = a.MaxScore ?? examMax;
+            var score = a.ReviewStatus == ExamRules.ReviewApproved ? a.FinalScore : null;
+            return new ExamGradebookRow(
+                a.StudentId,
+                a.Student == null ? $"#{a.StudentId}" : $"{a.Student.FirstName} {a.Student.LastName}".Trim(),
+                matriculas.GetValueOrDefault(a.StudentId), a.Id, a.AttemptNumber,
+                ExamRules.EffectiveAttemptStatus(a, now), a.ReviewStatus, a.SubmittedAt, score, max,
+                score != null && max > 0 ? Math.Round(score.Value / max * 100, 1) : null,
+                a.ReleasedAt, flagged.GetValueOrDefault(a.Id), points);
+        }).ToList();
+
+        return new ExamGradebook(exam.Id, exam.Title, exam.Course.Name, exam.Course.Code, examMax,
+            questions.Select(q => new ExamGradebookQuestion(q.Id, q.Position, q.Type, q.Points)).ToList(), rows);
+    }
+
+    public async Task<ExamExportFile> ExportAsync(int examId, string format, User currentUser)
+    {
+        format = (format ?? "").Trim().ToLowerInvariant();
+        if (format is not ("csv" or "xlsx")) throw new ArgumentException("Formato inválido (use csv ou xlsx).");
+        var book = await GetGradebookAsync(examId, currentUser);
+        var header = ExamExport.Header(book);
+        var rows = book.Rows.Select(r => ExamExport.Row(book, r)).ToList();
+        var name = ExamExport.FileName(book, format);
+        await _audit.LogAsync(currentUser.UserId, currentUser.Username, null, "ExportExamGrades", "Exam", book.ExamId,
+            book.Title, new() { ["Format"] = (null, format), ["Rows"] = (null, rows.Count) });
+        return format == "csv"
+            ? new ExamExportFile(ExamExport.Csv(header, rows), "text/csv; charset=utf-8", name)
+            : new ExamExportFile(SimpleXlsxWriter.Write("Notas", header, rows),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", name);
+    }
+
+    public async Task<GradeDeliveryOverview> GetGradeDeliveriesAsync(int examId, User currentUser)
+        => await _gradeDeliveries.GetOverviewAsync(await LoadAsync(examId, currentUser));
+
+    public async Task<int> RetryGradeDeliveriesAsync(int examId, User currentUser)
+    {
+        var exam = await LoadAsync(examId, currentUser);
+        var count = await _gradeDeliveries.RetryFailedAsync(exam.Id);
+        if (count > 0)
+        {
+            await _audit.LogAsync(currentUser.UserId, currentUser.Username, exam.Course.UniversityId, "RetryExamGradeDeliveries",
+                "Exam", exam.Id, exam.Title, new() { ["Requeued"] = (null, count) });
+        }
+        return count;
     }
 
     private async Task<Exam> LoadAsync(int id, User currentUser)

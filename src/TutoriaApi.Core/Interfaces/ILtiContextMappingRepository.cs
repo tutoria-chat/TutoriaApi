@@ -19,4 +19,12 @@ public interface ILtiContextMappingRepository : IRepository<LtiContextMapping>
         string? label);
 
     Task<IEnumerable<LtiContextMapping>> GetByRegistrationAsync(int registrationId);
+
+    /// <summary>Stores the AGS (gradebook) and NRPS (roster) endpoints a launch carried, when they changed.</summary>
+    Task UpdateServiceEndpointsAsync(LtiContextMapping mapping, string? lineItemsUrl, string? scopes, string? membershipsUrl);
+
+    /// <summary>LMS courses linked to this Tutoria course whose platform offers grade passback (active registrations only).</summary>
+    Task<List<LtiContextMapping>> GetGradebookTargetsAsync(int courseId);
+
+    Task<LtiContextMapping?> GetWithRegistrationAsync(int id);
 }

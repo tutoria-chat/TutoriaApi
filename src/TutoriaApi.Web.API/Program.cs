@@ -84,6 +84,33 @@ builder.Services.Configure<TutoriaApi.Core.Constants.StudentAppOptions>(
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpClient(nameof(TutoriaApi.Infrastructure.Services.StudentBillingService), c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddHttpClient(nameof(TutoriaApi.Infrastructure.Services.StudentPushService), c => c.Timeout = TimeSpan.FromSeconds(15));
+// Provas grades to the institution's endpoint and the LMS gradebook: URLs come from institution
+// admins and LMS launches, so only public addresses (checked after DNS, on every connection) and
+// no redirects.
+builder.Services.AddHttpClient(TutoriaApi.Infrastructure.Services.GradeDeliveryService.HttpClientName,
+        c => c.Timeout = TimeSpan.FromSeconds(20))
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        ConnectCallback = async (context, cancellationToken) =>
+        {
+            var addresses = await System.Net.Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, cancellationToken);
+            var target = addresses.FirstOrDefault(TutoriaApi.Core.Utilities.GradePush.IsPublic)
+                ?? throw new System.Net.Http.HttpRequestException($"Endereço não permitido: {context.DnsEndPoint.Host}");
+            var socket = new System.Net.Sockets.Socket(target.AddressFamily, System.Net.Sockets.SocketType.Stream,
+                System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(new System.Net.IPEndPoint(target, context.DnsEndPoint.Port), cancellationToken);
+                return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        },
+    });
 
 builder.Services.AddEndpointsApiExplorer();
 
@@ -374,6 +401,11 @@ if (hangfireEnabled)
         "lgpd-data-retention-cleanup",
         service => service.RunCleanupAsync(),
         Cron.Weekly(DayOfWeek.Sunday, 2)); // Run weekly on Sundays at 2:00 AM UTC
+
+    RecurringJob.AddOrUpdate<IGradeDeliveryService>(
+        "exam-grade-deliveries",
+        service => service.ProcessPendingAsync(),
+        Cron.Minutely()); // Released Provas grades → institution REST endpoint + LMS gradebook (outbox, with retries)
 
     RecurringJob.AddOrUpdate<ICourseEventReminderService>(
         "course-event-reminders",
