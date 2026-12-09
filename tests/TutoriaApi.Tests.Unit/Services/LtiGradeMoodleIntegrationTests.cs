@@ -38,7 +38,9 @@ public class LtiGradeMoodleIntegrationTests
         var http = new Mock<IHttpClientFactory>();
         var log = new LoggingHandler(Path.Combine(dir, "it-http.log"));
         http.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(log, disposeHandler: false));
-        var service = new LtiGradeService(keys.Object, http.Object, Mock.Of<ILogger<LtiGradeService>>());
+        var protection = new LtiKeyProtectionService(keys.Object,
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), Mock.Of<ILogger<LtiKeyProtectionService>>());
+        var service = new LtiGradeService(keys.Object, protection, http.Object, Mock.Of<ILogger<LtiGradeService>>());
 
         var mapping = new LtiContextMapping
         {

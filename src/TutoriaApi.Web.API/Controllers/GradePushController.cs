@@ -68,6 +68,10 @@ public class GradePushController : ControllerBase
         {
             return BadRequest(new { message = ex.Message });
         }
+        catch (InvalidOperationException ex)
+        {
+            return StatusCode(503, new { code = "grade_push_unavailable", message = ex.Message });
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Grade push settings error");

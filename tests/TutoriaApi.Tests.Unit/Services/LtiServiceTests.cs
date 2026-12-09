@@ -62,6 +62,9 @@ public class LtiServiceTests
         _service = new LtiService(
             _registrations.Object,
             _keys.Object,
+            new LtiKeyProtectionService(_keys.Object,
+                new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+                Mock.Of<Microsoft.Extensions.Logging.ILogger<LtiKeyProtectionService>>()),
             _nonces.Object,
             _contextMappings.Object,
             _modules.Object,

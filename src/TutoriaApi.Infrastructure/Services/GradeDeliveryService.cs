@@ -323,7 +323,15 @@ public class GradeDeliveryService : IGradeDeliveryService
 
         var body = JsonSerializer.Serialize(payload, Json);
         var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var secret = GradePush.DeriveSecret(SigningKey(), university.Id, university.GradePushSecretVersion);
+        string secret;
+        try
+        {
+            secret = GradePush.DeriveSecret(SigningKey(), university.Id, university.GradePushSecretVersion);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return (null, ex.Message);
+        }
 
         using var req = new HttpRequestMessage(HttpMethod.Post, university.GradePushUrl)
         {

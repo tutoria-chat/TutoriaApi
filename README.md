@@ -1,15 +1,15 @@
 # TutoriaApi
 
-Tutoria Management + Auth API (.NET 8)
+Tutoria Management + Auth API (.NET 10)
 
-A modern .NET 8 backend for managing the Tutoria AI-powered educational platform, handling authentication, university/course management, and student/professor operations.
+A modern .NET 10 backend for managing the Tutoria AI-powered educational platform, handling authentication, university/course management, and student/professor operations.
 
 ---
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- .NET 8 SDK
+- .NET 10 SDK
 - SQL Server (local or Azure)
 - Visual Studio 2022 / Rider / VS Code
 
@@ -194,7 +194,7 @@ Secrets are injected by CI/CD pipeline from GitHub Secrets. See `CLAUDE.md` for 
 
 ## 🛠️ Tech Stack
 
-- **.NET 8**: Modern C# web framework
+- **.NET 10**: Modern C# web framework
 - **EF Core 9**: ORM for SQL Server
 - **JWT Bearer**: Stateless authentication
 - **Swagger/OpenAPI**: API documentation

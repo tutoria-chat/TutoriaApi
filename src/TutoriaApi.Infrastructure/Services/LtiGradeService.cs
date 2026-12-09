@@ -25,12 +25,15 @@ public class LtiGradeService : ILtiGradeService
     private const string ScopeRoster = "https://purl.imsglobal.org/spec/lti-nrps/scope/contextmembership.readonly";
 
     private readonly ILtiToolKeyRepository _keys;
+    private readonly ILtiKeyProtectionService _keyProtection;
     private readonly IHttpClientFactory _http;
     private readonly ILogger<LtiGradeService> _logger;
 
-    public LtiGradeService(ILtiToolKeyRepository keys, IHttpClientFactory http, ILogger<LtiGradeService> logger)
+    public LtiGradeService(ILtiToolKeyRepository keys, ILtiKeyProtectionService keyProtection, IHttpClientFactory http,
+        ILogger<LtiGradeService> logger)
     {
         _keys = keys;
+        _keyProtection = keyProtection;
         _http = http;
         _logger = logger;
     }
@@ -52,7 +55,8 @@ public class LtiGradeService : ILtiGradeService
         var key = await _keys.GetActiveAsync()
             ?? throw new LtiGradeException("A chave LTI da Tutoria ainda não existe (faça um primeiro lançamento).", permanent: true);
 
-        var assertion = BuildClientAssertion(registration.ClientId, registration.AuthTokenUrl, key);
+        var assertion = BuildClientAssertion(registration.ClientId, registration.AuthTokenUrl, key.Kid,
+            _keyProtection.Unprotect(key));
         var client = _http.CreateClient(HttpClientName);
         using var response = await client.PostAsync(registration.AuthTokenUrl, new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -193,11 +197,11 @@ public class LtiGradeService : ILtiGradeService
         return null;
     }
 
-    private static string BuildClientAssertion(string clientId, string tokenUrl, LtiToolKey key)
+    private static string BuildClientAssertion(string clientId, string tokenUrl, string kid, string privateKeyPem)
     {
         var rsa = RSA.Create();
-        rsa.ImportFromPem(key.PrivateKeyPem);
-        var credentials = new SigningCredentials(new RsaSecurityKey(rsa) { KeyId = key.Kid }, SecurityAlgorithms.RsaSha256)
+        rsa.ImportFromPem(privateKeyPem);
+        var credentials = new SigningCredentials(new RsaSecurityKey(rsa) { KeyId = kid }, SecurityAlgorithms.RsaSha256)
         {
             CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false },
         };

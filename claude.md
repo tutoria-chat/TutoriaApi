@@ -1,7 +1,7 @@
 # Tutoria Management & Auth API - Development Guidelines
 
 ## Technology Stack
-- **Framework**: .NET 8
+- **Framework**: .NET 10
 - **Database**: PostgreSQL
 - **ORM**: Entity Framework Core with EF Migrations
 - **Migrations**: Run `dotnet ef migrations add <Name> --project src/TutoriaApi.Infrastructure --startup-project src/TutoriaApi.Web.API` to create; migrations auto-apply on startup
@@ -776,7 +776,7 @@ This API handles:
 4. Authentication flows
 
 ## Key Differences from Original API
-- .NET 8 instead of Python/Flask
+- .NET 10 instead of Python/Flask
 - PascalCase/camelCase instead of snake_case
 - EF Core with Repository pattern instead of direct DB access
 - Service layer for business logic
@@ -909,6 +909,11 @@ students who sign up and log in themselves:
   NrpsMembershipsUrl`, saved on launch): one line item per exam (resourceId `tutoria-exam-{id}`), students matched
   through NRPS by matrícula (= `lis_person_sourcedid`, Moodle idnumber) then e-mail, best released score sent.
   Outbound calls use the "GradeDelivery" HttpClient: public IPs only (checked after DNS), no redirects.
+- Secrets (2026-12-09): grade-push secrets derive ONLY from `GradePush:SigningKey` (no JWT fallback; missing → grade push
+  503 `grade_push_unavailable`, changing it changes every institution's secret). The LTI tool private key is encrypted at
+  rest (AES-GCM, Kid as AAD, `enc:v1:` prefix) with `Lti:KeyEncryptionKey` (base64 of 32 bytes); without it LTI keeps
+  working on plain keys with a warning, and startup encrypts plain rows once it is set. Both are set by hand in
+  SSM `/tutoria/{env}/...` / Key Vault — never in git.
 
 ### Unified Users Table Strategy
 **Decision:** Use ONLY the `Users` table for all user types (student, professor, super_admin)

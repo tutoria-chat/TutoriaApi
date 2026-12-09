@@ -365,14 +365,15 @@ public class GradeDeliveryTests
 
     // ---------------- settings ----------------
 
-    private (GradePushSettingsService, University) Settings(int universityId = 10)
+    private (GradePushSettingsService, University) Settings(int universityId = 10, string? signingKey = ServerKey)
     {
         var university = new University { Id = universityId, Name = "Uni", Code = "U" };
         var universities = new Mock<IUniversityRepository>();
         universities.Setup(u => u.GetByIdAsync(universityId)).ReturnsAsync(university);
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Jwt:SecretKey"] = ServerKey,
+            ["GradePush:SigningKey"] = signingKey,
+            ["Jwt:SecretKey"] = "jwt-key-must-never-be-used-for-grade-push-0123456789",
         }).Build();
         return (new GradePushSettingsService(universities.Object, Mock.Of<IGradeDeliveryService>(),
             Mock.Of<IAuditLogService>(), config), university);
@@ -404,6 +405,57 @@ public class GradeDeliveryTests
         var view = await service.UpdateAsync(10, "https://sis.uni.br/notas", true, Manager(10));
         Assert.True(view.Enabled);
         Assert.True(view.HasSecret);
+    }
+
+    [Fact]
+    public async Task Settings_NoDedicatedSigningKey_RefusesWithoutFallingBackToJwt()
+    {
+        var (service, university) = Settings(signingKey: null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.RotateSecretAsync(10, Manager(10)));
+        Assert.Equal(0, university.GradePushSecretVersion); // nothing changed
+    }
+
+    // ---------------- LTI tool key at rest ----------------
+
+    [Fact]
+    public void LtiKey_EncryptsBoundToKid()
+    {
+        var key = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        var stored = LtiKeyProtection.Encrypt("-----BEGIN PRIVATE KEY-----x", key, "kid-1");
+        Assert.StartsWith("enc:v1:", stored);
+        Assert.DoesNotContain("PRIVATE KEY", stored);
+        Assert.Equal("-----BEGIN PRIVATE KEY-----x", LtiKeyProtection.Decrypt(stored, key, "kid-1"));
+        // Moved to another row (other kid) or decrypted with another key: refused.
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => LtiKeyProtection.Decrypt(stored, key, "kid-2"));
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(
+            () => LtiKeyProtection.Decrypt(stored, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32), "kid-1"));
+        Assert.Null(LtiKeyProtection.ParseKey("too-short"));
+    }
+
+    [Fact]
+    public async Task LtiKey_ServiceEncryptsExistingRowsOnlyWhenConfigured()
+    {
+        var row = new LtiToolKey { Kid = "k1", PrivateKeyPem = "-----BEGIN PRIVATE KEY-----plain", PublicKeyPem = "pub" };
+        var repo = new Mock<ILtiToolKeyRepository>();
+        repo.Setup(r => r.GetAllAsync()).ReturnsAsync(new List<LtiToolKey> { row });
+        LtiKeyProtectionService Make(string? key) => new(repo.Object,
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Lti:KeyEncryptionKey"] = key }).Build(),
+            Mock.Of<ILogger<LtiKeyProtectionService>>());
+
+        // Not configured: keeps working on the plain key.
+        var off = Make(null);
+        Assert.Equal(0, await off.EncryptExistingAsync());
+        Assert.Equal("-----BEGIN PRIVATE KEY-----plain", off.Unprotect(row));
+
+        // Configured: the row is encrypted once and still unprotects to the same PEM.
+        var on = Make(Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+        Assert.Equal(1, await on.EncryptExistingAsync());
+        Assert.StartsWith("enc:v1:", row.PrivateKeyPem);
+        Assert.Equal("-----BEGIN PRIVATE KEY-----plain", on.Unprotect(row));
+        Assert.Equal(0, await on.EncryptExistingAsync());
+
+        // Encrypted but the key went missing: a clear error, never garbage.
+        Assert.Throws<InvalidOperationException>(() => off.Unprotect(row));
     }
 
     private sealed class StubHandler : HttpMessageHandler

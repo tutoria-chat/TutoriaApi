@@ -41,6 +41,7 @@ public class LtiService : ILtiService
 
     private readonly ILtiRegistrationRepository _registrations;
     private readonly ILtiToolKeyRepository _keys;
+    private readonly ILtiKeyProtectionService _keyProtection;
     private readonly ILtiNonceRepository _nonces;
     private readonly ILtiContextMappingRepository _contextMappings;
     private readonly IModuleRepository _modules;
@@ -54,6 +55,7 @@ public class LtiService : ILtiService
     public LtiService(
         ILtiRegistrationRepository registrations,
         ILtiToolKeyRepository keys,
+        ILtiKeyProtectionService keyProtection,
         ILtiNonceRepository nonces,
         ILtiContextMappingRepository contextMappings,
         IModuleRepository modules,
@@ -66,6 +68,7 @@ public class LtiService : ILtiService
     {
         _registrations = registrations;
         _keys = keys;
+        _keyProtection = keyProtection;
         _nonces = nonces;
         _contextMappings = contextMappings;
         _modules = modules;
@@ -361,10 +364,11 @@ public class LtiService : ILtiService
     {
         using var rsa = RSA.Create(2048);
 
+        var kid = GenerateSecureToken(16);
         var key = new LtiToolKey
         {
-            Kid = GenerateSecureToken(16),
-            PrivateKeyPem = rsa.ExportPkcs8PrivateKeyPem(),
+            Kid = kid,
+            PrivateKeyPem = _keyProtection.Protect(rsa.ExportPkcs8PrivateKeyPem(), kid),
             PublicKeyPem = rsa.ExportSubjectPublicKeyInfoPem(),
             IsActive = true,
         };
@@ -414,7 +418,7 @@ public class LtiService : ILtiService
         var signingKey = await _keys.GetActiveAsync() ?? await GenerateSigningKeyAsync();
 
         using var rsa = RSA.Create();
-        rsa.ImportFromPem(signingKey.PrivateKeyPem);
+        rsa.ImportFromPem(_keyProtection.Unprotect(signingKey));
 
         // The RSA instance is disposed with this method, so let the key own a copy.
         var securityKey = new RsaSecurityKey(rsa.ExportParameters(includePrivateParameters: true))

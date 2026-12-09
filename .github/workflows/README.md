@@ -15,7 +15,7 @@ This directory contains GitHub Actions workflows for continuous integration and 
 
 **Jobs:**
 1. **build-and-test**: Builds solution, runs tests, and publishes artifacts
-   - Uses .NET 8
+   - Uses .NET 10
    - Restores dependencies with caching
    - Builds in Release configuration
    - Runs tests with `dotnet test`

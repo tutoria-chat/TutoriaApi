@@ -324,6 +324,17 @@ using (var migrationScope = app.Services.CreateScope())
     var seeder = migrationScope.ServiceProvider.GetRequiredService<TutoriaApi.Infrastructure.Services.DbSeederService>();
     await seeder.SeedEssentialDataAsync();
 
+    // LTI tool private key at rest: encrypt plain rows once Lti:KeyEncryptionKey is set (never blocks startup).
+    try
+    {
+        await migrationScope.ServiceProvider.GetRequiredService<TutoriaApi.Core.Interfaces.ILtiKeyProtectionService>()
+            .EncryptExistingAsync();
+    }
+    catch (Exception ex)
+    {
+        migrationLogger.LogError(ex, "[LTI] Could not encrypt the LTI tool keys at rest");
+    }
+
     // ChatStore / Jobs:Queue = postgres: the tables shared with tutoria-api and the
     // worker (tutoria-api docs/MULTICLOUD.md) come from the migrations above.
     var chatInPostgres = TutoriaApi.Infrastructure.Data.PostgresStores.ChatInPostgres(app.Configuration);

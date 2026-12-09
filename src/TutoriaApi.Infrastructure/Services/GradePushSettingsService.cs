@@ -26,10 +26,15 @@ public class GradePushSettingsService : IGradePushSettingsService
         _config = config;
     }
 
-    /// <summary>Server key the institutions' secrets are derived from (GradePush:SigningKey, else Jwt:SecretKey).</summary>
+    /// <summary>
+    /// Server key the institutions' secrets are derived from: GradePush:SigningKey only (SSM
+    /// /tutoria/{env}/GradePush/SigningKey, set by hand). Never the JWT key, so rotating that one can't
+    /// silently break every institution's signature check. Changing THIS key changes every secret.
+    /// </summary>
     public static string SigningKey(IConfiguration config)
-        => config["GradePush:SigningKey"] is { Length: > 0 } key ? key
-            : config["Jwt:SecretKey"] ?? throw new InvalidOperationException("Grade push signing key is not configured.");
+        => config["GradePush:SigningKey"] is { Length: >= 32 } key ? key
+            : throw new InvalidOperationException(
+                "A integração de notas ainda não está disponível neste servidor (chave de assinatura não configurada).");
 
     public async Task<GradePushSettingsView> GetAsync(int universityId, User currentUser)
         => View(await LoadAsync(universityId, currentUser));
@@ -59,8 +64,9 @@ public class GradePushSettingsService : IGradePushSettingsService
     public async Task<string> RotateSecretAsync(int universityId, User currentUser)
     {
         var u = await LoadAsync(universityId, currentUser);
+        var serverKey = SigningKey(_config); // fail before bumping the version when not configured
         u.GradePushSecretVersion += 1;
-        var secret = GradePush.DeriveSecret(SigningKey(_config), u.Id, u.GradePushSecretVersion);
+        var secret = GradePush.DeriveSecret(serverKey, u.Id, u.GradePushSecretVersion);
         u.GradePushSecretHint = secret[^4..];
         u.UpdatedAt = DateTime.UtcNow;
         await _universities.UpdateAsync(u);
