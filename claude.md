@@ -889,6 +889,19 @@ students who sign up and log in themselves:
   `FinalScore`; `release` publishes approved attempts (`ReleasedAt`; the widget shows only released grades);
   `reopen` hides the grade again. Never bulk-approve. tutoria-api writes `ExamAnswer.AiDraftJson` (assistant help on
   open answers, max `ExamRules.MaxAiDraftsPerAnswer`) and `ExamQuestion.SentToBankQuizId` (closed question → bank).
+- Phase 3 (migration `AddExamGradeDeliveries`): exports + sending released grades out.
+  `GET api/exams/{id}/gradebook` (JSON, the dashboard builds the PDF) and `export?format=csv|xlsx` (CSV = Excel pt-BR:
+  BOM, `;`, decimal comma, formula-safe; XLSX by `Infrastructure/Export/SimpleXlsxWriter`, no spreadsheet library).
+  Releasing/reopening queues rows in `ExamGradeDeliveries` (outbox); Hangfire `exam-grade-deliveries` (every minute)
+  sends them with retries (`GradeDeliveryRules.Backoff`). Channels: "rest" = the institution's https endpoint
+  (`University.GradePushUrl/Enabled`, `api/universities/{id}/grade-push`, AdminOrAbove + same institution), one signed
+  POST per attempt, `X-Tutoria-Signature = sha256=hex(HMAC(secret, "{timestamp}.{body}"))`; the secret is NEVER stored:
+  `GradePush.DeriveSecret(GradePush:SigningKey ?? Jwt:SecretKey, universityId, GradePushSecretVersion)` (rotating
+  the server key changes every institution's secret). "lti" = LTI AGS into the LMS gradebook of every LMS course
+  mapped to the Tutoria course whose launch carried the AGS claim (`LtiContextMapping.AgsLineItemsUrl/AgsScopes/
+  NrpsMembershipsUrl`, saved on launch): one line item per exam (resourceId `tutoria-exam-{id}`), students matched
+  through NRPS by matrícula (= `lis_person_sourcedid`, Moodle idnumber) then e-mail, best released score sent.
+  Outbound calls use the "GradeDelivery" HttpClient: public IPs only (checked after DNS), no redirects.
 
 ### Unified Users Table Strategy
 **Decision:** Use ONLY the `Users` table for all user types (student, professor, super_admin)
