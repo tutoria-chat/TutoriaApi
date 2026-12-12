@@ -915,6 +915,22 @@ students who sign up and log in themselves:
   working on plain keys with a warning, and startup encrypts plain rows once it is set. Both are set by hand in
   SSM `/tutoria/{env}/...` / Key Vault — never in git.
 
+### Tenant isolation (ITenantScoped)
+- New entities that belong to one institution implement `ITenantScoped` (`int UniversityId`). The context then filters
+  them by institution on every query and `TenantWriteGuard` refuses saves for another institution or a move between
+  institutions. A unit test (`TenantArchitectureTests`) fails when a new entity with a required `UniversityId` skips it;
+  the legacy list there only shrinks.
+- `ITenantContext` (scoped) resolves the institution from the token's `UniversityId` claim. Deny by default: with no
+  institution and no elevation, tenant-scoped entities return nothing and cannot be saved. Super admins are NOT elevated
+  automatically. Use `tenant.Use(universityId)` to act for one institution (background jobs, API-key endpoints, a super
+  admin working on one institution) and `tenant.Elevate(reason)` for work that is cross-institution by nature; both are
+  `using` scopes. Staff of another institution get `TenantViolationException`.
+- A context built without a tenant context (`new TutoriaDbContext(options)`: design-time tools, older tests) is
+  unfiltered. The container always uses the constructor with `ITenantContext` (`TenantWiringTests`).
+- "May this staff member work on this discipline?" has one answer: `ICourseAccessService`. New features call it instead
+  of repeating the rule. Existing services (for example `ExamService.EnsureAccessAsync`) move to it when next touched.
+- Existing entities are not scoped yet, so nothing changed for current endpoints.
+
 ### Unified Users Table Strategy
 **Decision:** Use ONLY the `Users` table for all user types (student, professor, super_admin)
 

@@ -4,7 +4,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Resend;
 using TutoriaApi.Infrastructure.Data;
+using TutoriaApi.Core.Interfaces;
 using TutoriaApi.Infrastructure.Helpers;
+using TutoriaApi.Infrastructure.Tenancy;
 
 namespace TutoriaApi.Infrastructure;
 
@@ -22,6 +24,10 @@ public static class DependencyInjection
             options.UseNpgsql(
                 configuration.GetConnectionString("TutoriaDb"),
                 npgsqlOptions => npgsqlOptions.EnableRetryOnFailure()));
+
+        // Tenant isolation: one institution per request/job, deny by default
+        services.AddScoped<ITenantContext, TenantContext>();
+        Console.WriteLine("✓ Registered: ITenantContext → TenantContext");
 
         // Register helper classes
         services.AddScoped<AccessControlHelper>();

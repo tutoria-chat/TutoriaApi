@@ -1,14 +1,66 @@
 using Microsoft.EntityFrameworkCore;
 using TutoriaApi.Core.Entities;
 using TutoriaApi.Core.Interfaces;
+using TutoriaApi.Infrastructure.Tenancy;
 using FileEntity = TutoriaApi.Core.Entities.File;
 
 namespace TutoriaApi.Infrastructure.Data;
 
 public class TutoriaDbContext : DbContext
 {
+    private readonly ITenantContext? _tenant;
+
     public TutoriaDbContext(DbContextOptions<TutoriaDbContext> options) : base(options)
     {
+    }
+
+    /// <summary>
+    /// The constructor dependency injection uses: with a tenant context, entities that implement
+    /// <see cref="ITenantScoped"/> are filtered and guarded by institution.
+    /// </summary>
+    public TutoriaDbContext(DbContextOptions<TutoriaDbContext> options, ITenantContext tenantContext) : base(options)
+    {
+        _tenant = tenantContext;
+    }
+
+    /// <summary>
+    /// For derived contexts (tests). The options are not typed to this class, so DI never picks it.
+    /// </summary>
+    protected TutoriaDbContext(DbContextOptions options, ITenantContext? tenantContext) : base(options)
+    {
+        _tenant = tenantContext;
+    }
+
+    /// <summary>Institution the tenant query filter compares against (read by the filter at query time).</summary>
+    public int? CurrentTenantId => _tenant?.UniversityId;
+
+    /// <summary>
+    /// True when tenant filtering is off: inside an elevated scope, or when the context was built
+    /// without a tenant context (design-time tools and tests of unrelated code).
+    /// </summary>
+    public bool TenantFilterBypassed => _tenant == null || _tenant.IsElevated;
+
+    private void EnforceTenantOnSave()
+    {
+        if (_tenant != null) TenantWriteGuard.Enforce(ChangeTracker, _tenant);
+    }
+
+    /// <summary>Adds the institution filter to every entity type that implements <see cref="ITenantScoped"/>.</summary>
+    private void ApplyTenantFilters(ModelBuilder modelBuilder)
+    {
+        var apply = typeof(TutoriaDbContext).GetMethod(nameof(ApplyTenantFilter),
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes().ToList())
+        {
+            if (entityType.BaseType == null && typeof(ITenantScoped).IsAssignableFrom(entityType.ClrType))
+                apply.MakeGenericMethod(entityType.ClrType).Invoke(this, new object[] { modelBuilder });
+        }
+    }
+
+    private void ApplyTenantFilter<TEntity>(ModelBuilder modelBuilder) where TEntity : class, ITenantScoped
+    {
+        // References to this context are re-read on every query, so one cached model serves every tenant.
+        modelBuilder.Entity<TEntity>().HasQueryFilter(e => TenantFilterBypassed || e.UniversityId == CurrentTenantId);
     }
 
     /// <summary>
@@ -17,6 +69,7 @@ public class TutoriaDbContext : DbContext
     /// </summary>
     public override int SaveChanges()
     {
+        EnforceTenantOnSave();
         UpdateAuditFields();
         return base.SaveChanges();
     }
@@ -27,6 +80,7 @@ public class TutoriaDbContext : DbContext
     /// </summary>
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        EnforceTenantOnSave();
         UpdateAuditFields();
         return base.SaveChangesAsync(cancellationToken);
     }
@@ -1690,6 +1744,9 @@ public class TutoriaDbContext : DbContext
         });
 
         ConfigureLtiEntities(modelBuilder);
+
+        // Must stay last: it looks at every entity type registered above.
+        ApplyTenantFilters(modelBuilder);
     }
 
     /// <summary>
