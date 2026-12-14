@@ -48,7 +48,8 @@ public class ExamServiceTests
     public ExamServiceTests()
     {
         _service = new ExamService(_repo.Object, _courses.Object, _email.Object, _audit.Object,
-            _deliveries.Object, _professorCourses.Object, _users.Object, Mock.Of<ILogger<ExamService>>());
+            _deliveries.Object, new CourseAccessService(_courses.Object, _professorCourses.Object, _users.Object),
+            Mock.Of<ILogger<ExamService>>());
         // The test professor teaches every course unless a test says otherwise.
         _professorCourses.Setup(p => p.IsProfessorAssignedToCourseAsync(It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(true);
         _repo.Setup(r => r.GetAttemptCountsAsync(It.IsAny<IReadOnlyCollection<int>>()))

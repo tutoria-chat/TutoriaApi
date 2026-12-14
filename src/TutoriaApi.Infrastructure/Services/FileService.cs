@@ -407,11 +407,12 @@ public class FileService : IFileService
             return false;
         }
 
-        // Professor agent files have no module — access granted to any authenticated user
-        // (route scoping /{agentId}/files/{fileId} provides the real constraint)
+        // Professor agent files have no module: staff of the agent's institution (and super admins).
         if (file.ProfessorAgentId.HasValue && !file.ModuleId.HasValue)
         {
-            return true;
+            if (user.UserType == UserTypes.SuperAdmin) return true;
+            var agentUniversityId = await _fileRepository.GetProfessorAgentUniversityIdAsync(file.ProfessorAgentId.Value);
+            return agentUniversityId != null && agentUniversityId == user.UniversityId;
         }
 
         var accessibleModuleIds = await GetAccessibleModuleIdsAsync(user);

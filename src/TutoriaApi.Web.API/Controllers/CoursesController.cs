@@ -35,6 +35,7 @@ public class CoursesController : ControllerBase
     private readonly IGamificationStatsRepository _gamificationStatsRepository;
     private readonly IMajorService _majorService;
     private readonly ILogger<CoursesController> _logger;
+    private readonly Microsoft.AspNetCore.Authorization.IAuthorizationService _authorization;
 
     public CoursesController(
         ICourseService courseService,
@@ -44,8 +45,10 @@ public class CoursesController : ControllerBase
         IUniversityRepository universityRepository,
         IGamificationStatsRepository gamificationStatsRepository,
         IMajorService majorService,
-        ILogger<CoursesController> logger)
+        ILogger<CoursesController> logger,
+        Microsoft.AspNetCore.Authorization.IAuthorizationService authorization)
     {
+        _authorization = authorization;
         _courseService = courseService;
         _currentUserService = currentUserService;
         _courseRepository = courseRepository;
@@ -259,10 +262,21 @@ public class CoursesController : ControllerBase
         }
     }
 
+    /// <remarks>
+    /// AdminOrAbove as before; a professor gets through only when their institution switched on
+    /// <c>AllowProfessorCourseCreation</c>, and is then assigned to the new discipline.
+    /// </remarks>
     [HttpPost]
-    [Authorize(Policy = "AdminOrAbove")]
+    [Authorize(Policy = "AdminOrAboveOrProfessor")]
     public async Task<ActionResult<CourseDetailDto>> CreateCourse([FromBody] CourseCreateRequest request)
     {
+        var adminOrAbove = (await _authorization.AuthorizeAsync(User, "AdminOrAbove")).Succeeded;
+        var asProfessor = !adminOrAbove && _currentUserService.GetCurrentUser().UserType == "professor";
+        if (!adminOrAbove && !asProfessor)
+        {
+            return Forbid();
+        }
+
         if (!ModelState.IsValid)
         {
             return BadRequest(ModelState);
@@ -318,7 +332,9 @@ public class CoursesController : ControllerBase
                 DurationSetAt = request.DurationMonths.HasValue ? DateTime.UtcNow : null
             };
 
-            var created = await _courseService.CreateAsync(course, _currentUserService.GetCurrentUser());
+            var created = asProfessor
+                ? await _courseService.CreateAsProfessorAsync(course, _currentUserService.GetCurrentUser())
+                : await _courseService.CreateAsync(course, _currentUserService.GetCurrentUser());
 
             _logger.LogInformation("Created course {Name} with ID {Id}", created.Name, created.Id);
 
@@ -355,6 +371,10 @@ public class CoursesController : ControllerBase
             };
 
             return CreatedAtAction(nameof(GetCourse), new { id = created.Id }, dto);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return StatusCode(403, new { code = "course_creation_not_allowed", message = "Sua instituição não permite que professores criem disciplinas." });
         }
         catch (KeyNotFoundException ex)
         {

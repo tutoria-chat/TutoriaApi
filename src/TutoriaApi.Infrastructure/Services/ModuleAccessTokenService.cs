@@ -13,14 +13,17 @@ public class ModuleAccessTokenService : IModuleAccessTokenService
     private readonly ICourseRepository _courseRepository;
     private readonly AccessControlHelper _accessControl;
     private readonly IAuditLogService _auditLogService;
+    private readonly ICourseAccessService _courseAccess;
 
     public ModuleAccessTokenService(
         IModuleAccessTokenRepository tokenRepository,
         IModuleRepository moduleRepository,
         ICourseRepository courseRepository,
         AccessControlHelper accessControl,
-        IAuditLogService auditLogService)
+        IAuditLogService auditLogService,
+        ICourseAccessService courseAccess)
     {
+        _courseAccess = courseAccess;
         _tokenRepository = tokenRepository;
         _moduleRepository = moduleRepository;
         _courseRepository = courseRepository;
@@ -28,10 +31,25 @@ public class ModuleAccessTokenService : IModuleAccessTokenService
         _auditLogService = auditLogService;
     }
 
-    public async Task<ModuleAccessTokenDetailViewModel?> GetWithDetailsAsync(int id)
+    /// <summary>
+    /// Only staff who may work on the key's discipline (ICourseAccessService) read, create, change or
+    /// delete it: the key opens the module's tutor to anyone holding it.
+    /// </summary>
+    private async Task EnsureModuleAccessAsync(Module? module, int moduleId, User currentUser)
+    {
+        module ??= await _moduleRepository.GetByIdAsync(moduleId)
+            ?? throw new KeyNotFoundException("Module not found");
+        var course = module.Course ?? await _courseRepository.GetByIdAsync(module.CourseId)
+            ?? throw new KeyNotFoundException("Course not found");
+        await _courseAccess.EnsureAccessAsync(course, currentUser);
+    }
+
+    public async Task<ModuleAccessTokenDetailViewModel?> GetWithDetailsAsync(int id, User? currentUser = null)
     {
         var token = await _tokenRepository.GetWithDetailsAsync(id);
         if (token == null) return null;
+        if (currentUser != null)
+            await EnsureModuleAccessAsync(token.Module, token.ModuleId, currentUser);
 
         return new ModuleAccessTokenDetailViewModel
         {
@@ -123,6 +141,7 @@ public class ModuleAccessTokenService : IModuleAccessTokenService
         {
             throw new KeyNotFoundException("Module not found");
         }
+        await EnsureModuleAccessAsync(module, moduleId, currentUser);
 
         // Generate secure random token (32 bytes = 64 characters base64url)
         // ARCHITECTURE NOTE: This token will be stored in PLAINTEXT in the database.
@@ -199,6 +218,7 @@ public class ModuleAccessTokenService : IModuleAccessTokenService
         {
             throw new KeyNotFoundException("Module access token not found");
         }
+        await EnsureModuleAccessAsync(token.Module, token.ModuleId, currentUser);
 
         // Track changes for audit log
         var changes = new Dictionary<string, (object? OldValue, object? NewValue)>();
@@ -274,6 +294,7 @@ public class ModuleAccessTokenService : IModuleAccessTokenService
         {
             throw new KeyNotFoundException("Module access token not found");
         }
+        await EnsureModuleAccessAsync(token.Module, token.ModuleId, currentUser);
 
         // Get course to retrieve university ID for audit log before deletion
         var module = await _moduleRepository.GetByIdAsync(token.ModuleId);

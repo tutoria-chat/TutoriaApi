@@ -79,6 +79,7 @@ public class UniversityApiKeysController : ControllerBase
     }
 
     /// <summary>Creates a key. The response carries the full key — the only time it is shown.</summary>
+    [TutoriaApi.Web.API.Auth.NotDuringImpersonation]
     [HttpPost]
     public async Task<ActionResult<CreatedUniversityApiKeyDto>> Create(
         int universityId, [FromBody] CreateUniversityApiKeyRequest request)

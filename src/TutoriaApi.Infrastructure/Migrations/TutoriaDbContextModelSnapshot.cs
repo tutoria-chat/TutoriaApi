@@ -550,6 +550,10 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("EntityType");
 
+                    b.Property<int?>("ImpersonatorUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("ImpersonatorUserId");
+
                     b.Property<int?>("UniversityId")
                         .HasColumnType("integer")
                         .HasColumnName("UniversityId");
@@ -2520,6 +2524,49 @@ namespace TutoriaApi.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.ImpersonationSession", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ImpersonatorUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("TargetUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ImpersonatorUserId");
+
+                    b.HasIndex("TargetUserId");
+
+                    b.ToTable("ImpersonationSessions", (string)null);
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.LtiContextMapping", b =>
                 {
                     b.Property<int>("Id")
@@ -2845,6 +2892,47 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("Majors", (string)null);
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.MfaLoginChallenge", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("MfaLoginChallenges", (string)null);
                 });
 
             modelBuilder.Entity("TutoriaApi.Core.Entities.Module", b =>
@@ -4736,6 +4824,9 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("Address");
 
+                    b.Property<bool>("AllowProfessorCourseCreation")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("AllowedOrigins")
                         .HasColumnType("text")
                         .HasColumnName("AllowedOrigins");
@@ -5335,6 +5426,80 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.ToTable("UserInvitations", (string)null);
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.UserMfa", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EnabledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("LastUsedStep")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("PendingCreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PendingSecretEncrypted")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("SecretEncrypted")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("UserMfas", (string)null);
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.UserMfaBackupCode", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("UserMfaBackupCodes", (string)null);
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.UserPermission", b =>
                 {
                     b.Property<int>("Id")
@@ -5882,6 +6047,21 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Navigation("CreatedBy");
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.ImpersonationSession", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ImpersonatorUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TutoriaApi.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("TargetUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.LtiContextMapping", b =>
                 {
                     b.HasOne("TutoriaApi.Core.Entities.Course", "Course")
@@ -5931,6 +6111,15 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("University");
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.MfaLoginChallenge", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TutoriaApi.Core.Entities.Module", b =>
@@ -6274,6 +6463,24 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("University");
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.UserMfa", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.UserMfaBackupCode", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TutoriaApi.Core.Entities.UserPermission", b =>

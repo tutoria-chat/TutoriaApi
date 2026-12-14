@@ -175,4 +175,68 @@ public class CourseAccessServiceTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(
             () => _service.GetAccessibleCourseAsync(14, Caller(UserTypes.Manager, 10)));
     }
+
+    // ─── GetScopeAsync ───────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetScopeAsync_SuperAdminWithoutInstitution_IsEmpty()
+    {
+        var scope = await _service.GetScopeAsync(Caller(UserTypes.SuperAdmin, null));
+        Assert.True(scope.IsEmpty);
+    }
+
+    [Fact]
+    public async Task GetScopeAsync_SuperAdminWithInstitution_WholeInstitution()
+    {
+        var scope = await _service.GetScopeAsync(Caller(UserTypes.SuperAdmin, null), 9);
+        Assert.Equal(new CourseAccessScope(9, null), scope);
+    }
+
+    [Theory]
+    [InlineData(UserTypes.Manager)]
+    [InlineData(UserTypes.Tutor)]
+    [InlineData(UserTypes.PlatformCoordinator)]
+    public async Task GetScopeAsync_InstitutionStaff_OwnInstitutionIgnoringRequested(string userType)
+    {
+        var scope = await _service.GetScopeAsync(Caller(userType, 9), 42);
+        Assert.Equal(new CourseAccessScope(9, null), scope);
+    }
+
+    [Fact]
+    public async Task GetScopeAsync_Professor_OnlyAssignedCourses()
+    {
+        _users.Setup(r => r.GetByIdAsync(7)).ReturnsAsync(Stored(9, isAdmin: false));
+        var scope = await _service.GetScopeAsync(Caller(UserTypes.Professor, 9));
+        Assert.Equal(new CourseAccessScope(9, 7), scope);
+    }
+
+    [Fact]
+    public async Task GetScopeAsync_InstitutionAdminProfessor_WholeInstitution()
+    {
+        _users.Setup(r => r.GetByIdAsync(7)).ReturnsAsync(Stored(9, isAdmin: true));
+        var scope = await _service.GetScopeAsync(Caller(UserTypes.Professor, 9));
+        Assert.Equal(new CourseAccessScope(9, null), scope);
+    }
+
+    [Fact]
+    public async Task GetScopeAsync_AdminOfAnotherInstitution_OnlyAssignedCourses()
+    {
+        _users.Setup(r => r.GetByIdAsync(7)).ReturnsAsync(Stored(5, isAdmin: true));
+        var scope = await _service.GetScopeAsync(Caller(UserTypes.Professor, 9));
+        Assert.Equal(new CourseAccessScope(9, 7), scope);
+    }
+
+    [Theory]
+    [InlineData(UserTypes.Student)]
+    [InlineData("unknown")]
+    public async Task GetScopeAsync_NonStaff_IsEmpty(string userType)
+    {
+        Assert.True((await _service.GetScopeAsync(Caller(userType, 9), 9)).IsEmpty);
+    }
+
+    [Fact]
+    public async Task GetScopeAsync_StaffWithoutInstitution_IsEmpty()
+    {
+        Assert.True((await _service.GetScopeAsync(Caller(UserTypes.Manager, null))).IsEmpty);
+    }
 }

@@ -33,6 +33,13 @@ public interface IUniversityService
     /// <summary>Replace an institution's trusted origins (normalized + de-duplicated). Returns the saved set.</summary>
     Task<List<string>> UpdateAllowedOriginsAsync(int id, IEnumerable<string> origins, User currentUser);
     Task DeleteAsync(int id, User currentUser);
+
+    /// <summary>
+    /// Switches whether professors of the institution may create disciplines. Managers of that
+    /// institution and super admins only (UnauthorizedAccessException otherwise); audit-logged.
+    /// Returns the value now in effect.
+    /// </summary>
+    Task<bool> SetProfessorCourseCreationAsync(int id, bool allow, User currentUser);
     Task<int> GetProfessorsCountAsync(int universityId);
     Task<int> GetModulesCountByCourseAsync(int courseId);
     Task<int> GetAssignedProfessorsCountByCourseAsync(int courseId);

@@ -33,6 +33,7 @@ public class UniversityDto
     public bool HasAIQuizzes { get; set; }
     public bool HasTutorChat { get; set; } = true;
     public bool HasExams { get; set; }
+    public bool AllowProfessorCourseCreation { get; set; }
     public int DailyChatMessageLimit { get; set; } = 75;
     public int? MaxCourses { get; set; }
     public int? MaxModules { get; set; }
@@ -246,6 +247,7 @@ public class UniversityWithCoursesDto
     public bool HasAIQuizzes { get; set; }
     public bool HasTutorChat { get; set; } = true;
     public bool HasExams { get; set; }
+    public bool AllowProfessorCourseCreation { get; set; }
     public int DailyChatMessageLimit { get; set; } = 75;
     public string InstitutionType { get; set; } = "university";
     public string GradingMode { get; set; } = "feedback";
@@ -326,4 +328,10 @@ public class GradingModeResponse
     /// <summary>Score at a MEC institution: suggestion only, read first, confirm each answer.</summary>
     public bool GuardedScore { get; set; }
     public ScoreAttestationDto? Attestation { get; set; }
+}
+
+/// <summary>PUT api/universities/{id}/settings/course-creation</summary>
+public class CourseCreationSettingRequest
+{
+    public bool Allow { get; set; }
 }

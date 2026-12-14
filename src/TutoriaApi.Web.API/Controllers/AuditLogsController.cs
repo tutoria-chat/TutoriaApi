@@ -128,6 +128,7 @@ public class AuditLogsController : ControllerBase
             EntityId = log.EntityId,
             EntityName = log.EntityName,
             Changes = log.Changes,
+            ImpersonatorUserId = log.ImpersonatorUserId,
             CreatedAt = log.CreatedAt
         };
     }

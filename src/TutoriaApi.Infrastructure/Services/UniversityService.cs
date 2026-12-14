@@ -30,6 +30,25 @@ public class UniversityService : IUniversityService
         return await _universityRepository.GetByIdAsync(id);
     }
 
+    public async Task<bool> SetProfessorCourseCreationAsync(int id, bool allow, User currentUser)
+    {
+        var allowed = currentUser.UserType == UserTypes.SuperAdmin
+            || (currentUser.UserType == UserTypes.Manager && currentUser.UniversityId == id);
+        if (!allowed)
+            throw new UnauthorizedAccessException("Only the institution's managers can change this setting");
+
+        var university = await _universityRepository.GetByIdAsync(id)
+            ?? throw new KeyNotFoundException("University not found");
+        var previous = university.AllowProfessorCourseCreation;
+        if (previous == allow) return allow;
+
+        await _universityRepository.SetAllowProfessorCourseCreationAsync(id, allow);
+        await _auditLogService.LogAsync(currentUser.UserId, currentUser.Username, id,
+            "UpdateCourseCreationSetting", "University", id, university.Name,
+            new() { ["AllowProfessorCourseCreation"] = (previous, allow) });
+        return allow;
+    }
+
     public async Task<List<string>> GetAllowedOriginsAsync(int id, User currentUser)
     {
         EnsureCanManageOrigins(id, currentUser);

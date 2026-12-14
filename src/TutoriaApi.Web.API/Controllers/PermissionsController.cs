@@ -91,6 +91,11 @@ public class PermissionsController : ControllerBase
             // Get it from the user record via the user repository is not available here,
             // so we query the UserPermissions and RolePermissions through the service.
             // The caller must know the user's role — but for simplicity, we look up the user type.
+            if (!await CanReachUserAsync(userId))
+            {
+                return NotFound(new { message = "User not found" });
+            }
+
             var user = await GetUserTypeForId(userId);
             if (user == null)
             {
@@ -119,6 +124,11 @@ public class PermissionsController : ControllerBase
     {
         try
         {
+            if (!await CanReachUserAsync(userId))
+            {
+                return NotFound(new { message = "User not found" });
+            }
+
             var userPermissions = await _permissionService.GetUserExtraPermissionsAsync(userId);
             var dtos = userPermissions
                 .Where(up => up.Permission != null)
@@ -165,6 +175,11 @@ public class PermissionsController : ControllerBase
                     "User {UserId} attempted to modify their own permissions (blocked)",
                     grantedByUserId);
                 return StatusCode(403, new { message = "You cannot modify your own permissions." });
+            }
+
+            if (!await CanReachUserAsync(userId))
+            {
+                return NotFound(new { message = "User not found" });
             }
 
             // SECURITY: Verify the caller can only grant permissions they themselves have.
@@ -349,6 +364,24 @@ public class PermissionsController : ControllerBase
     /// Helper to look up a user's UserType by their UserId.
     /// Uses IUserService to avoid direct DbContext usage in the controller.
     /// </summary>
+    /// <summary>
+    /// Super admins reach anyone; everyone else only users of their own institution (primary
+    /// institution or a membership in it).
+    /// </summary>
+    private async Task<bool> CanReachUserAsync(int userId)
+    {
+        if (_currentUserService.IsSuperAdmin()) return true;
+        var own = _currentUserService.GetUniversityId();
+        if (own == null) return false;
+        var userService = HttpContext.RequestServices.GetService<IUserService>();
+        var target = userService == null ? null : await userService.GetByIdAsync(userId);
+        if (target == null) return false;
+        if (target.User.UniversityId == own) return true;
+        var memberships = HttpContext.RequestServices.GetService<IUserUniversityService>();
+        return memberships != null
+            && (await memberships.GetUserUniversitiesAsync(userId)).Any(u => u.Id == own.Value);
+    }
+
     private async Task<string?> GetUserTypeForId(int userId)
     {
         // Use the IUserService to get user info

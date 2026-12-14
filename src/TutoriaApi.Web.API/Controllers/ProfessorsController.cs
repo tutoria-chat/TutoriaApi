@@ -354,6 +354,7 @@ public class ProfessorsController : ControllerBase
         }
     }
 
+    [TutoriaApi.Web.API.Auth.NotDuringImpersonation]
     [HttpDelete("{id}")]
     [Authorize(Policy = "AdminOrAbove")]
     public async Task<ActionResult> DeleteProfessor(int id)
@@ -392,6 +393,7 @@ public class ProfessorsController : ControllerBase
         }
     }
 
+    [TutoriaApi.Web.API.Auth.NotDuringImpersonation]
     [HttpPut("{id}/password")]
     public async Task<ActionResult> ChangePassword(int id, [FromBody] ChangePasswordRequest request)
     {

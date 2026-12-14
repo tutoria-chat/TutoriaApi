@@ -35,6 +35,13 @@ public interface ICourseService
         int pageSize,
         User? currentUser);
     Task<Course> CreateAsync(Course course, User currentUser);
+
+    /// <summary>
+    /// A professor creates a discipline in their own institution, allowed only when the institution
+    /// switched on <c>University.AllowProfessorCourseCreation</c> (UnauthorizedAccessException otherwise).
+    /// The professor is assigned to the new discipline.
+    /// </summary>
+    Task<Course> CreateAsProfessorAsync(Course course, User currentUser);
     Task<CourseWithCountsViewModel> UpdateAsync(int id, Course course, User currentUser);
     Task DeleteAsync(int id, User currentUser);
     Task AssignProfessorAsync(int courseId, int professorId, User currentUser);

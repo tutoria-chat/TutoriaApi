@@ -59,4 +59,26 @@ public class CourseAccessService : ICourseAccessService
         await EnsureAccessAsync(course, currentUser);
         return course;
     }
+
+    public async Task<CourseAccessScope> GetScopeAsync(User currentUser, int? universityId = null)
+    {
+        if (currentUser.UserType == UserTypes.SuperAdmin)
+            return universityId is > 0 ? new CourseAccessScope(universityId, null) : CourseAccessScope.None;
+
+        if (currentUser.UserType is not (UserTypes.Manager or UserTypes.Tutor
+            or UserTypes.PlatformCoordinator or UserTypes.Professor))
+            return CourseAccessScope.None;
+
+        if (currentUser.UniversityId is not > 0)
+            return CourseAccessScope.None;
+
+        if (currentUser.UserType != UserTypes.Professor)
+            return new CourseAccessScope(currentUser.UniversityId, null);
+
+        // The database decides who is an institution admin: a token can outlive a demotion.
+        var me = await _users.GetByIdAsync(currentUser.UserId);
+        return me?.IsAdmin == true && me.UniversityId == currentUser.UniversityId
+            ? new CourseAccessScope(currentUser.UniversityId, null)
+            : new CourseAccessScope(currentUser.UniversityId, currentUser.UserId);
+    }
 }

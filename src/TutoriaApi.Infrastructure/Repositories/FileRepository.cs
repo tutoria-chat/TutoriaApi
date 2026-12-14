@@ -69,6 +69,14 @@ public class FileRepository : Repository<FileEntity>, IFileRepository
             .ToListAsync();
     }
 
+    public async Task<int?> GetProfessorAgentUniversityIdAsync(int professorAgentId)
+    {
+        return await _context.ProfessorAgents
+            .Where(a => a.Id == professorAgentId)
+            .Select(a => (int?)a.UniversityId)
+            .FirstOrDefaultAsync();
+    }
+
     public async Task<List<FileEntity>> GetByProfessorAgentIdAsync(int professorAgentId)
     {
         return await _dbSet

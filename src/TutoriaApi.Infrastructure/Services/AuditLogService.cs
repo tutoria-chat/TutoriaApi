@@ -12,12 +12,15 @@ public class AuditLogService : IAuditLogService
     private readonly IAuditLogRepository _auditLogRepository;
     private readonly IUserRepository _userRepository;
     private readonly ILogger<AuditLogService> _logger;
+    private readonly Microsoft.AspNetCore.Http.IHttpContextAccessor? _httpContextAccessor;
 
     public AuditLogService(
         IAuditLogRepository auditLogRepository,
         IUserRepository userRepository,
-        ILogger<AuditLogService> logger)
+        ILogger<AuditLogService> logger,
+        Microsoft.AspNetCore.Http.IHttpContextAccessor? httpContextAccessor = null)
     {
+        _httpContextAccessor = httpContextAccessor;
         _auditLogRepository = auditLogRepository;
         _userRepository = userRepository;
         _logger = logger;
@@ -123,7 +126,8 @@ public class AuditLogService : IAuditLogService
             EntityType = entityType,
             EntityId = entityId,
             EntityName = entityName,
-            Changes = changesJson
+            Changes = changesJson,
+            ImpersonatorUserId = CurrentImpersonatorId(),
         };
 
         // Audit logging must never break the operation it records.
@@ -136,6 +140,13 @@ public class AuditLogService : IAuditLogService
             _logger.LogError(ex, "Failed to write audit log ({Action} {EntityType} {EntityId})",
                 action, entityType, entityId);
         }
+    }
+
+    /// <summary>The real person when the current request carries an "Entrar como" token, else null.</summary>
+    private int? CurrentImpersonatorId()
+    {
+        var value = _httpContextAccessor?.HttpContext?.User?.FindFirst(ImpersonationClaims.ImpersonatorId)?.Value;
+        return int.TryParse(value, out var id) ? id : null;
     }
 
     private string ParseChangesForDisplay(string? changesJson)

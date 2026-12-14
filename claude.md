@@ -927,9 +927,88 @@ students who sign up and log in themselves:
   `using` scopes. Staff of another institution get `TenantViolationException`.
 - A context built without a tenant context (`new TutoriaDbContext(options)`: design-time tools, older tests) is
   unfiltered. The container always uses the constructor with `ITenantContext` (`TenantWiringTests`).
-- "May this staff member work on this discipline?" has one answer: `ICourseAccessService`. New features call it instead
-  of repeating the rule. Existing services (for example `ExamService.EnsureAccessAsync`) move to it when next touched.
+- "May this staff member work on this discipline?" has one answer: `ICourseAccessService` (`GetScopeAsync` gives the
+  same rule as a list filter). New features call it instead of repeating the rule. `ExamService` and
+  `ModuleAccessTokenService` use it. Still on their own, different rules (leave them until their rule is meant to
+  change): `AssignmentService`, `CourseEventService`, `CalendarImportJobService`, `FileService` (any staff of the
+  institution, no assignment check), `CourseLifecycleService.CanManageAsync`, `ModuleService`,
+  `VideoTranscriptionService` (institution admin read from the token, not the database).
 - Existing entities are not scoped yet, so nothing changed for current endpoints.
+
+### Cross-tenant integration tests (tests/TutoriaApi.Tests.Integration)
+- Real API (`WebApplicationFactory<Program>`) + PostgreSQL in Docker (Testcontainers, `postgres:16-alpine`); all
+  migrations run on a fresh database. `TwoInstitutions` seeds A and B (every name of B carries "ZZB").
+- `CrossTenantSweepTests` walks every GET/PUT/DELETE with an id of B (path or query, found through ApiExplorer) using A's
+  manager, professor and admin-professor tokens: path-addressed must answer 403/404, nothing may answer 2xx with B's data
+  or 5xx. New endpoints are covered automatically; a new route parameter name needs a line in `IdFor`.
+- Run locally (Docker running): `dotnet test tests/TutoriaApi.Tests.Integration`. CI skips them
+  (`--filter "Category!=Integration"` in pipeline.yml) to save Actions minutes — run them before pushing.
+- Leaks the sweep found and that are fixed (2026-12-14): access keys (`api/ModuleAccessTokens/{id}` get/put/delete and
+  create on another institution's module), professors (delete, password change, update by an admin professor, course
+  ids), professor agents (list/status with `?universityId=`, agent files, create for another institution's professor,
+  agent files via `api/files/*`), permissions of another institution's users (read and replace), user detail and
+  memberships (`api/users/{id}`, `/universities`), file status (`PUT api/files/{id}/status`).
+
+### Staff home and corrections inbox (`api/staff`)
+- `StaffController` → `StaffWorkspaceService` → `StaffWorkspaceRepository` (grouped queries, no N+1). Scope =
+  `ICourseAccessService.GetScopeAsync`: professors their assigned disciplines (all of the institution when institution
+  admin in the database), manager/coordinator/tutor their institution (a requested `universityId` is ignored), super
+  admin only with `?universityId=` (else empty lists).
+- `GET api/staff/home`: up to 200 disciplines by name with counts + setup checklist (`hasAccess` = active, unexpired
+  module key or an LTI context mapping), 10 oldest pending corrections + total, next 14 days (max 20): published
+  assignment due dates, open/close of visible scheduled exams, calendar events not tied to an assignment.
+  `nextDeadline` comes from the same 14-day window.
+- `GET api/staff/corrections?courseId=&kind=exam_attempt|appeal&page=&size=` (size ≤ 100): attempts submitted/expired
+  (or in progress past the deadline) with review pending, plus open grade appeals; Provas institutions only; oldest
+  first. A `courseId` out of reach answers 403/404, never an empty 200.
+
+### Professors creating disciplines (`University.AllowProfessorCourseCreation`)
+- Default false. `PUT api/universities/{id}/settings/course-creation { allow }`: managers of that institution or super
+  admins, audit `UpdateCourseCreationSetting`. Shown as `allowProfessorCourseCreation` in university DTOs.
+- `POST api/courses` uses policy `AdminOrAboveOrProfessor`: AdminOrAbove callers as before; a professor only through
+  `CourseService.CreateAsProfessorAsync` (own institution, setting on) and is assigned to the new discipline
+  (audit `AssignProfessor`). Otherwise 403 `course_creation_not_allowed`.
+
+### Staff MFA (TOTP)
+- RFC 6238 in `Core/Utilities/Totp.cs` (SHA1, 6 digits, 30 s, ±1 step, a used step never accepted again), no package.
+  Secrets AES-GCM encrypted (`Core/Utilities/SecretBox.cs`, AAD `mfa:{userId}`) with `Mfa:SecretEncryptionKey`
+  (base64 of 32 bytes, SSM `/tutoria/{env}/Mfa/SecretEncryptionKey` / Key Vault `Mfa--SecretEncryptionKey`). Key missing
+  or invalid = "unavailable": status says so, setup 503 `mfa_unavailable`, login of a user with MFA 503 (fail closed).
+  Changing the key locks out every MFA user until a super admin resets them. Never reuse another key for it.
+- Tables `UserMfas`, `UserMfaBackupCodes` (10 codes, BCrypt), `MfaLoginChallenges` (opaque token stored as SHA-256,
+  5 minutes, single use, attempts reserved atomically: max 5 wrong codes).
+- Endpoints (`MfaController`): `GET api/auth/mfa/status`, `POST setup` (staff only, pending until enable),
+  `POST enable {code}` → backup codes once, `POST disable {code}` (TOTP or backup code), `POST api/users/{id}/mfa/reset`
+  (super admin). Audit: `MfaEnabled`, `MfaDisabled`, `MfaReset`, `MfaBackupCodeUsed`.
+- Token entry points: `POST api/auth/login` (password) returns `{ mfaRequired, mfaToken }` and no tokens when MFA is on;
+  `POST api/auth/mfa/verify { mfaToken, code }` returns the normal login payload. Refresh and switch-university come
+  from an already verified session and are unchanged. Registration/activation/invitation create new users (no MFA yet);
+  `api/student-app/login` is consumer students only; `api/auth/token` is API clients. The staff matrícula login into the
+  widget lives in tutoria-api (Python) and issues a widget-only token the dashboard does not accept; it does not ask
+  for the second factor yet.
+- Response bodies of `api/auth/*`, MFA, API keys and access keys are never written to the request log.
+
+### "Entrar como" (impersonation)
+- `POST api/auth/impersonate { userId, reason }` (reason ≥ 5): super admin → any active staff member who is not a super
+  admin; manager → active professors/tutors/platform coordinators of the same institution (roles and institution read
+  from the database). Never students, never oneself, never from an impersonated token. Returns `{ accessToken,
+  expiresAt, user }`: the target's claims + `impersonator_id`, `impersonator_name`, `impersonation_session_id`; 60 min,
+  no refresh token. `ImpersonationSessions` table; the bearer handler (and `validate-token`) refuse a token whose
+  session ended or expired. `POST api/auth/impersonate/stop` ends it. Audit `ImpersonationStarted` (with reason) and
+  `ImpersonationEnded`.
+- `[NotDuringImpersonation]` (403 `not_during_impersonation`): password change/reset, `PUT api/auth/me` (e-mail),
+  switch-university, every MFA endpoint, impersonate, API-key creation, deleting users/professors/students,
+  user/professor password changes.
+- Every audit entry written during an impersonated request stores `AuditLog.ImpersonatorUserId` (also in the audit DTO).
+  `GET api/auth/me` returns `impersonator: { id, name } | null`.
+
+### JWT signing (RS256 + JWKS, off by default)
+- `Infrastructure/Helpers/JwtSigningKeys` (singleton, read once at startup so issuer and validator agree). Nothing
+  configured = HS256 with `Jwt:SecretKey`, exactly as before, `GET /.well-known/jwks.json` → `{ "keys": [] }`.
+- With `Jwt:RsaPrivateKeyPem` (RSA ≥ 2048, PKCS#1 or PKCS#8 PEM; `\n` escapes accepted) and `Jwt:RsaKeyId` both set:
+  new tokens are RS256 with that kid, validation accepts RS256 and HS256 (transition), JWKS publishes the public key.
+  A half or invalid configuration leaves RS256 off with an error in the log. Changing the key needs a restart. Before
+  switching it on, every service that verifies our tokens with the shared secret must read the JWKS instead.
 
 ### Unified Users Table Strategy
 **Decision:** Use ONLY the `Users` table for all user types (student, professor, super_admin)

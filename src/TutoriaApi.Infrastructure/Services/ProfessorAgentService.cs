@@ -135,7 +135,8 @@ public class ProfessorAgentService : IProfessorAgentService
         string? description,
         string? systemPrompt,
         string? tutorLanguage,
-        int? aiModelId)
+        int? aiModelId,
+        int? requiredUniversityId = null)
     {
         // Get professor to get university ID
         var professor = await _userRepository.GetByIdAsync(professorId);
@@ -147,6 +148,11 @@ public class ProfessorAgentService : IProfessorAgentService
         if (!professor.UniversityId.HasValue)
         {
             throw new InvalidOperationException("Professor must be associated with a university");
+        }
+
+        if (requiredUniversityId.HasValue && professor.UniversityId != requiredUniversityId.Value)
+        {
+            throw new UnauthorizedAccessException("Professor belongs to a different institution");
         }
 
         // Check if agent already exists for this professor (check ANY agent, not just active)

@@ -344,6 +344,11 @@ public class FilesController : ControllerBase
 
         try
         {
+            if (!await _fileService.CanUserAccessFileAsync(id, _currentUserService.GetCurrentUser()))
+            {
+                return NotFound(new { message = "File not found" });
+            }
+
             var file = await _fileService.UpdateFileStatusAsync(
                 id,
                 request.IsActive ? "active" : "inactive",

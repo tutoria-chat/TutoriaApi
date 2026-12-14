@@ -126,6 +126,14 @@ builder.Services.AddHealthChecks()
 // Configure JWT Authentication
 var jwtSettings = builder.Configuration.GetSection("Jwt");
 var secretKey = jwtSettings["SecretKey"] ?? throw new InvalidOperationException("JWT SecretKey not configured");
+// Signing/validation keys, read once: HS256 as always; RS256 + JWKS only when Jwt:RsaPrivateKeyPem and
+// Jwt:RsaKeyId are set. The same snapshot signs (JwtService) and validates (here), so they never disagree.
+var signingKeys = TutoriaApi.Infrastructure.Helpers.JwtSigningKeys.FromConfiguration(builder.Configuration,
+    LoggerFactory.Create(b => b.AddConsole()).CreateLogger("JwtSigningKeys"));
+builder.Services.AddSingleton(signingKeys);
+Console.WriteLine(signingKeys.RsaEnabled
+    ? $"[JWT] RS256 signing on (kid {signingKeys.Rsa!.KeyId}); HS256 still accepted"
+    : "[JWT] HS256 signing (RS256/JWKS not configured)");
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -140,6 +148,27 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidAudience = jwtSettings["Audience"],
             ValidateLifetime = true,
             ClockSkew = TimeSpan.Zero
+        };
+        if (signingKeys.RsaEnabled)
+        {
+            // Transition: RS256 tokens (kid) and the HS256 tokens issued before the switch.
+            options.TokenValidationParameters.IssuerSigningKeys = signingKeys.ValidationKeys;
+            options.TokenValidationParameters.ValidAlgorithms =
+                new[] { SecurityAlgorithms.HmacSha256, SecurityAlgorithms.RsaSha256 };
+        }
+        options.Events = new JwtBearerEvents
+        {
+            // "Entrar como" tokens die with their session (stop, or 60 minutes); others are untouched.
+            OnTokenValidated = async context =>
+            {
+                var principal = context.Principal;
+                if (principal?.HasClaim(c => c.Type == TutoriaApi.Core.Constants.ImpersonationClaims.ImpersonatorId) != true)
+                    return;
+                var sessionClaim = principal.FindFirst(TutoriaApi.Core.Constants.ImpersonationClaims.SessionId)?.Value;
+                var impersonation = context.HttpContext.RequestServices.GetRequiredService<IImpersonationService>();
+                if (!int.TryParse(sessionClaim, out var sessionId) || !await impersonation.IsSessionActiveAsync(sessionId))
+                    context.Fail("The impersonation session has ended");
+            },
         };
     });
 
@@ -188,6 +217,13 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("AnalyticsViewer", policy =>
         policy.RequireAssertion(context =>
             isSuperAdmin(context) || hasPermission(context, "analytics:read")
+            || context.User.FindFirst("type")?.Value == "professor"));
+
+    // AdminOrAboveOrProfessor: AdminOrAbove, plus professors (course creation, when their institution
+    // allows it — the action decides). Everyone else is refused here, exactly as AdminOrAbove did.
+    options.AddPolicy("AdminOrAboveOrProfessor", policy =>
+        policy.RequireAssertion(context =>
+            isSuperAdmin(context) || hasPermission(context, "staff:create")
             || context.User.FindFirst("type")?.Value == "professor"));
 
     // ProfessorOrAbove: requires students:read permission (all staff roles have it, students do not)

@@ -434,6 +434,7 @@ public class StudentsController : ControllerBase
         }
     }
 
+    [TutoriaApi.Web.API.Auth.NotDuringImpersonation]
     [HttpDelete("{id}")]
     public async Task<ActionResult> DeleteStudent(int id)
     {

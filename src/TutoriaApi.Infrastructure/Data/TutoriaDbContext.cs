@@ -202,6 +202,14 @@ public class TutoriaDbContext : DbContext
     public DbSet<LtiNonce> LtiNonces { get; set; }
     public DbSet<LtiContextMapping> LtiContextMappings { get; set; }
 
+    // Staff MFA (TOTP)
+    public DbSet<UserMfa> UserMfas { get; set; }
+    public DbSet<UserMfaBackupCode> UserMfaBackupCodes { get; set; }
+    public DbSet<MfaLoginChallenge> MfaLoginChallenges { get; set; }
+
+    // "Entrar como" (impersonation) sessions
+    public DbSet<ImpersonationSession> ImpersonationSessions { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -899,6 +907,8 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.EntityName).HasColumnName("EntityName").HasMaxLength(255);
             entity.Property(e => e.Changes).HasColumnName("Changes");
             entity.Property(e => e.CreatedAt).HasColumnName("CreatedAt");
+            // Who really acted when the request ran under "Entrar como" (null otherwise).
+            entity.Property(e => e.ImpersonatorUserId).HasColumnName("ImpersonatorUserId");
 
             // AuditLogs are immutable - ignore UpdatedAt inherited from BaseEntity
             entity.Ignore(e => e.UpdatedAt);
@@ -1744,6 +1754,45 @@ public class TutoriaDbContext : DbContext
         });
 
         ConfigureLtiEntities(modelBuilder);
+
+        // Staff MFA: one row per user, hashed backup codes, login challenges (all cascade with the user).
+        modelBuilder.Entity<UserMfa>(entity =>
+        {
+            entity.ToTable("UserMfas");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.UserId).IsUnique();
+            entity.Property(e => e.SecretEncrypted).HasMaxLength(512);
+            entity.Property(e => e.PendingSecretEncrypted).HasMaxLength(512);
+            entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<UserMfaBackupCode>(entity =>
+        {
+            entity.ToTable("UserMfaBackupCodes");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.UserId);
+            entity.Property(e => e.CodeHash).HasMaxLength(100).IsRequired();
+            entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<MfaLoginChallenge>(entity =>
+        {
+            entity.ToTable("MfaLoginChallenges");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.TokenHash).IsUnique();
+            entity.HasIndex(e => e.UserId);
+            entity.Property(e => e.TokenHash).HasMaxLength(64).IsRequired();
+            entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ImpersonationSession>(entity =>
+        {
+            entity.ToTable("ImpersonationSessions");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Reason).HasMaxLength(500).IsRequired();
+            entity.HasIndex(e => e.ImpersonatorUserId);
+            entity.HasIndex(e => e.TargetUserId);
+            entity.HasOne<User>().WithMany().HasForeignKey(e => e.ImpersonatorUserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<User>().WithMany().HasForeignKey(e => e.TargetUserId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         // Must stay last: it looks at every entity type registered above.
         ApplyTenantFilters(modelBuilder);

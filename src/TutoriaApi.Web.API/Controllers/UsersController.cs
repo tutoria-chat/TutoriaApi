@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TutoriaApi.Core.Entities;
 using TutoriaApi.Core.Interfaces;
 using TutoriaApi.Web.API.DTOs;
 
@@ -95,6 +96,19 @@ public class UsersController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Super admins reach anyone; everyone else only users of their own institution (primary
+    /// institution or a membership in it).
+    /// </summary>
+    private async Task<bool> CanReachUserAsync(User target)
+    {
+        if (_currentUserService.IsSuperAdmin()) return true;
+        var own = _currentUserService.GetUniversityId();
+        if (own == null) return false;
+        if (target.UniversityId == own) return true;
+        return (await _userUniversityService.GetUserUniversitiesAsync(target.UserId)).Any(u => u.Id == own.Value);
+    }
+
     [HttpGet("{id}")]
     public async Task<ActionResult<UserDto>> GetUser(int id)
     {
@@ -102,7 +116,7 @@ public class UsersController : ControllerBase
         {
             var viewModel = await _userService.GetByIdAsync(id);
 
-            if (viewModel == null)
+            if (viewModel == null || !await CanReachUserAsync(viewModel.User))
             {
                 return NotFound(new { message = "User not found" });
             }
@@ -405,6 +419,7 @@ public class UsersController : ControllerBase
         }
     }
 
+    [TutoriaApi.Web.API.Auth.NotDuringImpersonation]
     [HttpDelete("{id}")]
     [Authorize(Policy = "SuperAdminOnly")]
     public async Task<ActionResult> DeleteUser(int id)
@@ -438,6 +453,7 @@ public class UsersController : ControllerBase
         }
     }
 
+    [TutoriaApi.Web.API.Auth.NotDuringImpersonation]
     [HttpPut("{id}/password")]
     public async Task<ActionResult> ChangeUserPassword(int id, [FromBody] ChangeUserPasswordRequest request)
     {
@@ -485,6 +501,12 @@ public class UsersController : ControllerBase
     {
         try
         {
+            var target = await _userService.GetByIdAsync(id);
+            if (target == null || !await CanReachUserAsync(target.User))
+            {
+                return NotFound(new { message = "User not found" });
+            }
+
             var summaries = await _userUniversityService.GetUserUniversitiesAsync(id);
 
             var response = summaries.Select(s => new UserUniversityResponse

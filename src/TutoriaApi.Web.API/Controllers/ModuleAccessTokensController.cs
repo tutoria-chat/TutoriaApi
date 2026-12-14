@@ -107,7 +107,7 @@ public class ModuleAccessTokensController : ControllerBase
     {
         try
         {
-            var viewModel = await _tokenService.GetWithDetailsAsync(id);
+            var viewModel = await _tokenService.GetWithDetailsAsync(id, _currentUserService.GetCurrentUser());
 
             if (viewModel == null)
             {
@@ -139,6 +139,10 @@ public class ModuleAccessTokensController : ControllerBase
                 CreatedAt = token.CreatedAt,
                 UpdatedAt = token.UpdatedAt
             });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
         }
         catch (Exception ex)
         {
@@ -198,6 +202,10 @@ public class ModuleAccessTokensController : ControllerBase
         catch (KeyNotFoundException ex)
         {
             return NotFound(new { message = ex.Message });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
         }
         catch (Exception ex)
         {
@@ -259,6 +267,10 @@ public class ModuleAccessTokensController : ControllerBase
         {
             return NotFound(new { message = ex.Message });
         }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error updating module access token {TokenId}", id);
@@ -280,6 +292,10 @@ public class ModuleAccessTokensController : ControllerBase
         catch (KeyNotFoundException ex)
         {
             return NotFound(new { message = ex.Message });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
         }
         catch (Exception ex)
         {

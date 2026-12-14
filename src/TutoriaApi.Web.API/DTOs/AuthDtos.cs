@@ -26,6 +26,25 @@ public class LoginRequest
     public string? ClientSecret { get; set; }
 }
 
+/// <summary>POST api/auth/login when the user has MFA on: no tokens yet, only the second-step token.</summary>
+public class MfaRequiredResponse
+{
+    public bool MfaRequired { get; set; } = true;
+    public string MfaToken { get; set; } = string.Empty;
+}
+
+/// <summary>POST api/auth/mfa/verify</summary>
+public class MfaVerifyRequest
+{
+    [Required]
+    [MaxLength(200)]
+    public string MfaToken { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(32)]
+    public string Code { get; set; } = string.Empty;
+}
+
 public class LoginResponse
 {
     public string AccessToken { get; set; } = string.Empty;
@@ -112,6 +131,18 @@ public class UserDto
 
     // Multi-tenancy: list of universities the user belongs to
     public List<UserUniversityResponse>? Universities { get; set; }
+}
+
+/// <summary>GET api/auth/me: the user plus who is really behind an "Entrar como" session (null otherwise).</summary>
+public class CurrentUserDto : UserDto
+{
+    public ImpersonatorDto? Impersonator { get; set; }
+}
+
+public class ImpersonatorDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
 }
 
 public class UpdateProfileRequest

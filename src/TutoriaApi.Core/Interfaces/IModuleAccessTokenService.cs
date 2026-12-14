@@ -21,7 +21,8 @@ public class ModuleAccessTokenDetailViewModel
 
 public interface IModuleAccessTokenService
 {
-    Task<ModuleAccessTokenDetailViewModel?> GetWithDetailsAsync(int id);
+    /// <summary>With a user: throws UnauthorizedAccessException unless they may work on the key's discipline.</summary>
+    Task<ModuleAccessTokenDetailViewModel?> GetWithDetailsAsync(int id, User? currentUser = null);
     Task<(List<ModuleAccessTokenListViewModel> Items, int Total)> GetPagedAsync(
         int? moduleId,
         int? universityId,

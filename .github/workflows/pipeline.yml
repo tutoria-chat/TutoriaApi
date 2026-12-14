@@ -55,8 +55,10 @@ jobs:
     - name: Build solution
       run: dotnet build TutoriaApi.sln --configuration Release --no-restore
 
+    # The cross-tenant integration tests (tests/TutoriaApi.Tests.Integration, Docker + PostgreSQL)
+    # run locally before a push; skipped here to save Actions minutes.
     - name: Run unit tests
-      run: dotnet test TutoriaApi.sln --configuration Release --no-build --verbosity normal --logger "trx;LogFileName=test-results.trx" --results-directory ./TestResults
+      run: dotnet test TutoriaApi.sln --configuration Release --no-build --verbosity normal --filter "Category!=Integration" --logger "trx;LogFileName=test-results.trx" --results-directory ./TestResults
 
     - name: Upload test results
       if: always()

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using TutoriaApi.Core.Interfaces;
+using TutoriaApi.Infrastructure.Helpers;
 
 namespace TutoriaApi.Infrastructure.Services;
 
@@ -12,22 +13,27 @@ public class JwtService : IJwtService
 {
     private readonly IConfiguration _configuration;
     private readonly ILogger<JwtService> _logger;
+    private readonly JwtSigningKeys? _keys;
 
-    public JwtService(IConfiguration configuration, ILogger<JwtService> logger)
+    /// <param name="keys">The startup snapshot the bearer validation also uses (registered in Program);
+    /// without it the keys are read from the configuration.</param>
+    public JwtService(IConfiguration configuration, ILogger<JwtService> logger, JwtSigningKeys? keys = null)
     {
         _configuration = configuration;
         _logger = logger;
+        _keys = keys;
     }
+
+    private JwtSigningKeys Keys => _keys ?? JwtSigningKeys.FromConfiguration(_configuration, _logger);
 
     public string GenerateToken(string subject, string type, string[] scopes, int expiresInMinutes = 60, IDictionary<string, string>? additionalClaims = null)
     {
         var jwtSettings = _configuration.GetSection("Jwt");
-        var secretKey = jwtSettings["SecretKey"] ?? throw new InvalidOperationException("JWT SecretKey not configured");
         var issuer = jwtSettings["Issuer"] ?? "TutoriaApi";
         var audience = jwtSettings["Audience"] ?? "TutoriaApi";
 
-        var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey));
-        var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
+        // HS256 with Jwt:SecretKey, or RS256 with Jwt:RsaKeyId once Jwt:RsaPrivateKeyPem is configured.
+        var credentials = Keys.SigningCredentials;
 
         var claims = new List<Claim>
         {
@@ -83,19 +89,21 @@ public class JwtService : IJwtService
     public ClaimsPrincipal? ValidateToken(string token, bool validateLifetime = true)
     {
         var jwtSettings = _configuration.GetSection("Jwt");
-        var secretKey = jwtSettings["SecretKey"] ?? throw new InvalidOperationException("JWT SecretKey not configured");
         var issuer = jwtSettings["Issuer"] ?? "TutoriaApi";
         var audience = jwtSettings["Audience"] ?? "TutoriaApi";
 
         var tokenHandler = new JwtSecurityTokenHandler();
-        var key = Encoding.UTF8.GetBytes(secretKey);
+        var keys = Keys;
 
         try
         {
             var principal = tokenHandler.ValidateToken(token, new TokenValidationParameters
             {
                 ValidateIssuerSigningKey = true,
-                IssuerSigningKey = new SymmetricSecurityKey(key),
+                IssuerSigningKeys = keys.ValidationKeys,
+                ValidAlgorithms = keys.RsaEnabled
+                    ? new[] { SecurityAlgorithms.HmacSha256, SecurityAlgorithms.RsaSha256 }
+                    : null,
                 ValidateIssuer = true,
                 ValidIssuer = issuer,
                 ValidateAudience = true,

@@ -91,6 +91,15 @@ public class RequestResponseLoggingMiddleware
         _logger.LogInformation(logMessage.ToString());
     }
 
+    /// <summary>Login, refresh, MFA, impersonation and student-app sign-in answer with secrets.</summary>
+    public static bool CarriesCredentials(PathString path)
+        => path.StartsWithSegments("/api/auth", StringComparison.OrdinalIgnoreCase)
+           || path.StartsWithSegments("/api/student-app/login", StringComparison.OrdinalIgnoreCase)
+           || path.StartsWithSegments("/api/student-app/register", StringComparison.OrdinalIgnoreCase)
+           || (path.Value ?? "").Contains("/mfa", StringComparison.OrdinalIgnoreCase)
+           || (path.Value ?? "").Contains("api-keys", StringComparison.OrdinalIgnoreCase)
+           || (path.Value ?? "").Contains("moduleaccesstokens", StringComparison.OrdinalIgnoreCase);
+
     private async Task LogResponse(HttpContext context, string requestId, long elapsedMs)
     {
         context.Response.Body.Seek(0, SeekOrigin.Begin);
@@ -103,8 +112,13 @@ public class RequestResponseLoggingMiddleware
         logMessage.AppendLine($"ContentType: {context.Response.ContentType}");
         logMessage.AppendLine($"Elapsed: {elapsedMs}ms");
 
+        // Never log bodies that carry credentials: tokens, MFA secrets and backup codes.
+        if (CarriesCredentials(context.Request.Path))
+        {
+            logMessage.AppendLine("Body: [REDACTED]");
+        }
         // Log response body for small responses (avoid logging large files)
-        if (responseBody.Length < 4096)
+        else if (responseBody.Length < 4096)
         {
             logMessage.AppendLine($"Body: {responseBody}");
         }

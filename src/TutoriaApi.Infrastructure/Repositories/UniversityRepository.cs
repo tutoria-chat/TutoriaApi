@@ -122,6 +122,13 @@ public class UniversityRepository : Repository<University>, IUniversityRepositor
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.HasExams, hasExams));
     }
 
+    public async Task<int> SetAllowProfessorCourseCreationAsync(int id, bool allow)
+    {
+        return await _context.Universities
+            .Where(u => u.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.AllowProfessorCourseCreation, allow));
+    }
+
     public async Task<int> SetHasTutorChatAsync(int id, bool hasTutorChat, int dailyChatMessageLimit)
     {
         return await _context.Universities

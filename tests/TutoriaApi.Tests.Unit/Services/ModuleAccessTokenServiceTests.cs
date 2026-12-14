@@ -18,6 +18,7 @@ public class ModuleAccessTokenServiceTests
     private readonly AccessControlHelper _accessControl;
     private readonly Mock<IAuditLogService> _auditLogServiceMock;
     private readonly ModuleAccessTokenService _service;
+    private readonly Mock<ICourseAccessService> _courseAccessMock = new();
 
     public ModuleAccessTokenServiceTests()
     {
@@ -39,7 +40,8 @@ public class ModuleAccessTokenServiceTests
             _moduleRepositoryMock.Object,
             _courseRepositoryMock.Object,
             _accessControl,
-            _auditLogServiceMock.Object);
+            _auditLogServiceMock.Object,
+            _courseAccessMock.Object);
     }
 
     private Module CreateTestModule(string name = "Test Module")

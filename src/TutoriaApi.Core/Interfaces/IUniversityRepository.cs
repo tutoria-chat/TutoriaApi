@@ -25,6 +25,7 @@ public interface IUniversityRepository : IRepository<University>
     Task<int> SetHasAIQuizzesAsync(int id, bool hasAIQuizzes);
     Task<int> SetHasTutorChatAsync(int id, bool hasTutorChat, int dailyChatMessageLimit);
     Task<int> SetHasExamsAsync(int id, bool hasExams);
+    Task<int> SetAllowProfessorCourseCreationAsync(int id, bool allow);
 
     /// <summary>Direct SQL update of the grading-mode fields (one statement, so the
     /// DB check constraint sees type and mode together).</summary>

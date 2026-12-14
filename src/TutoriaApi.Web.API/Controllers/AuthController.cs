@@ -42,6 +42,8 @@ public class AuthController : ControllerBase
     private readonly IUserInvitationService _userInvitationService;
     private readonly IMajorService _majorService;
     private readonly IUserTokenService _userTokenService;
+    private readonly IMfaService _mfaService;
+    private readonly IImpersonationService _impersonationService;
     private readonly ILogger<AuthController> _logger;
 
     public AuthController(
@@ -59,8 +61,12 @@ public class AuthController : ControllerBase
         IUserInvitationService userInvitationService,
         IMajorService majorService,
         IUserTokenService userTokenService,
+        IMfaService mfaService,
+        IImpersonationService impersonationService,
         ILogger<AuthController> logger)
     {
+        _mfaService = mfaService;
+        _impersonationService = impersonationService;
         _userTokenService = userTokenService;
         _apiClientRepository = apiClientRepository;
         _userRepository = userRepository;
@@ -303,6 +309,68 @@ public class AuthController : ControllerBase
             return Unauthorized(new { message = "Invalid username or password" });
         }
 
+        // Staff MFA: a correct password alone is not enough. The client gets a short-lived, single-use
+        // token for POST api/auth/mfa/verify and no access or refresh token. Without the encryption key
+        // the second factor cannot be checked, so the login fails closed.
+        if (await _mfaService.IsEnabledAsync(user.UserId))
+        {
+            if (!_mfaService.IsAvailable)
+            {
+                _logger.LogError("Login refused for user {UserId}: MFA is on but Mfa:SecretEncryptionKey is not configured", user.UserId);
+                return StatusCode(503, new
+                {
+                    code = "mfa_unavailable",
+                    message = "A verificação em duas etapas está indisponível no momento. Tente novamente mais tarde.",
+                });
+            }
+
+            var mfaToken = await _mfaService.CreateLoginChallengeAsync(user.UserId);
+            _logger.LogInformation("User {Username} passed the password step; MFA code required", user.Username);
+            return Ok(new MfaRequiredResponse { MfaToken = mfaToken });
+        }
+
+        return Ok(await IssueLoginResponseAsync(user));
+    }
+
+    /// <summary>
+    /// Second login step for users with MFA: the token from the password step plus a TOTP or backup
+    /// code. Returns exactly what POST api/auth/login returns without MFA.
+    /// </summary>
+    [HttpPost("mfa/verify")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<LoginResponse>> VerifyMfa([FromBody] MfaVerifyRequest request)
+    {
+        if (!ModelState.IsValid)
+        {
+            return BadRequest(ModelState);
+        }
+
+        try
+        {
+            var userId = await _mfaService.VerifyLoginAsync(request.MfaToken, request.Code);
+            var user = await _userRepository.GetByIdAsync(userId);
+            if (user == null || !user.IsActive)
+            {
+                return Unauthorized(new { code = "mfa_token_invalid", message = "A verificação expirou. Entre novamente com sua senha." });
+            }
+
+            return Ok(await IssueLoginResponseAsync(user));
+        }
+        catch (TutoriaApi.Core.Exceptions.ApiErrorException ex)
+        {
+            return StatusCode(ex.Status, new { code = ex.Code, message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error verifying the MFA login step");
+            return StatusCode(500, new { code = "server_error", message = "Algo deu errado. Tente de novo." });
+        }
+    }
+
+    /// <summary>Access + refresh tokens and the login payload (shared by the password and MFA steps).</summary>
+    private async Task<LoginResponse> IssueLoginResponseAsync(User user)
+    {
         // Determine scopes based on user type
         string[] scopes = user.UserType switch
         {
@@ -362,7 +430,7 @@ public class AuthController : ControllerBase
 
         _logger.LogInformation("User {Username} logged in successfully", user.Username);
 
-        return Ok(new LoginResponse
+        return new LoginResponse
         {
             AccessToken = accessToken,
             RefreshToken = refreshToken,
@@ -372,7 +440,7 @@ public class AuthController : ControllerBase
             Username = user.Username,
             UserType = user.UserType,
             Universities = universities
-        });
+        };
     }
 
     /// <summary>
@@ -840,6 +908,7 @@ public class AuthController : ControllerBase
     /// </remarks>
     /// <response code="200">Returns success message regardless of whether email exists.</response>
     /// <response code="400">Invalid request format.</response>
+    [TutoriaApi.Web.API.Auth.NotDuringImpersonation]
     [HttpPost("password-reset-request")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -915,6 +984,7 @@ public class AuthController : ControllerBase
     /// </remarks>
     /// <response code="200">Password reset successful.</response>
     /// <response code="400">Invalid or expired token, or validation failed.</response>
+    [TutoriaApi.Web.API.Auth.NotDuringImpersonation]
     [HttpPost("password-reset")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1106,10 +1176,10 @@ public class AuthController : ControllerBase
     /// <response code="404">User not found in database.</response>
     [HttpGet("me")]
     [Authorize]
-    [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(CurrentUserDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<UserDto>> GetCurrentUser()
+    public async Task<ActionResult<CurrentUserDto>> GetCurrentUser()
     {
         // Extract user ID from JWT token claims
         var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -1187,7 +1257,7 @@ public class AuthController : ControllerBase
             // Non-critical: continue even if university fetch fails
         }
 
-        return Ok(new UserDto
+        return Ok(new CurrentUserDto
         {
             UserId = user.UserId,
             Username = user.Username,
@@ -1210,7 +1280,14 @@ public class AuthController : ControllerBase
             LanguagePreference = user.LanguagePreference,
             Permissions = permissionCodes,
             ExtraPermissions = extraPermissionCodes,
-            Universities = universities
+            Universities = universities,
+            Impersonator = int.TryParse(User.FindFirst(Core.Constants.ImpersonationClaims.ImpersonatorId)?.Value, out var impersonatorId)
+                ? new ImpersonatorDto
+                {
+                    Id = impersonatorId,
+                    Name = User.FindFirst(Core.Constants.ImpersonationClaims.ImpersonatorName)?.Value ?? string.Empty,
+                }
+                : null,
         });
     }
 
@@ -1242,6 +1319,7 @@ public class AuthController : ControllerBase
     /// <response code="400">Validation failed or email already in use.</response>
     /// <response code="401">Missing or invalid JWT token, or inactive account.</response>
     /// <response code="404">User not found in database.</response>
+    [TutoriaApi.Web.API.Auth.NotDuringImpersonation]
     [HttpPut("me")]
     [Authorize]
     [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
@@ -1431,6 +1509,7 @@ public class AuthController : ControllerBase
     /// <response code="400">Validation failed or current password is incorrect.</response>
     /// <response code="401">Missing or invalid JWT token, or inactive account.</response>
     /// <response code="404">User not found in database.</response>
+    [TutoriaApi.Web.API.Auth.NotDuringImpersonation]
     [HttpPut("me/password")]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -1510,7 +1589,7 @@ public class AuthController : ControllerBase
     /// </remarks>
     [HttpGet("validate-token")]
     [AllowAnonymous]
-    public IActionResult ValidateToken()
+    public async Task<IActionResult> ValidateToken()
     {
         try
         {
@@ -1526,6 +1605,15 @@ public class AuthController : ControllerBase
             // Validate token using JWT service
             var principal = _jwtService.ValidateToken(token, validateLifetime: true);
             if (principal == null)
+            {
+                return Unauthorized(new { detail = "Invalid or expired token" });
+            }
+
+            // "Entrar como" tokens are only good while their session is open.
+            var impersonatorId = principal.FindFirst(Core.Constants.ImpersonationClaims.ImpersonatorId)?.Value;
+            if (impersonatorId != null
+                && (!int.TryParse(principal.FindFirst(Core.Constants.ImpersonationClaims.SessionId)?.Value, out var sessionId)
+                    || !await _impersonationService.IsSessionActiveAsync(sessionId)))
             {
                 return Unauthorized(new { detail = "Invalid or expired token" });
             }
@@ -1555,7 +1643,8 @@ public class AuthController : ControllerBase
                 last_name = lastName,
                 username = username,
                 university_id = universityId,
-                is_admin = isAdmin
+                is_admin = isAdmin,
+                impersonator_id = impersonatorId
             });
         }
         catch (Exception ex)
@@ -1576,6 +1665,7 @@ public class AuthController : ControllerBase
     /// <response code="400">User does not belong to the specified university.</response>
     /// <response code="401">Missing or invalid JWT token.</response>
     /// <response code="404">User or university not found.</response>
+    [TutoriaApi.Web.API.Auth.NotDuringImpersonation]
     [HttpPost("switch-university")]
     [Authorize]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]

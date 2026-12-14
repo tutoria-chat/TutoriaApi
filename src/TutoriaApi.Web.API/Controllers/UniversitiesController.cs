@@ -135,6 +135,7 @@ public class UniversitiesController : ControllerBase
             HasAIQuizzes = viewModel.University.HasAIQuizzes,
             HasTutorChat = viewModel.University.HasTutorChat,
             HasExams = viewModel.University.HasExams,
+            AllowProfessorCourseCreation = viewModel.University.AllowProfessorCourseCreation,
             DailyChatMessageLimit = viewModel.University.DailyChatMessageLimit,
             InstitutionType = viewModel.University.InstitutionType,
             GradingMode = viewModel.University.GradingMode,
@@ -422,6 +423,34 @@ public class UniversitiesController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Whether professors of the institution may create disciplines (they are assigned to the ones they
+    /// create). Managers of that institution or super admins; audit-logged.
+    /// </summary>
+    [HttpPut("{id:int}/settings/course-creation")]
+    public async Task<IActionResult> SetCourseCreationSetting(int id, [FromBody] CourseCreationSettingRequest request)
+    {
+        try
+        {
+            var allow = await _universityService.SetProfessorCourseCreationAsync(id, request.Allow,
+                _currentUserService.GetCurrentUser());
+            return Ok(new { allowProfessorCourseCreation = allow });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return StatusCode(403, new { code = "forbidden", message = "Só gestores da instituição podem alterar esta configuração." });
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound(new { code = "university_not_found", message = "Instituição não encontrada." });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error changing the course-creation setting of university {Id}", id);
+            return StatusCode(500, new { code = "server_error", message = "Não foi possível salvar. Tente de novo." });
+        }
+    }
+
     /// <summary>Get widget personalization for a university (public — used by widget)</summary>
     [HttpGet("{id}/personalization")]
     [AllowAnonymous]
@@ -527,6 +556,7 @@ public class UniversitiesController : ControllerBase
             HasAIQuizzes = u.HasAIQuizzes,
             HasTutorChat = u.HasTutorChat,
             HasExams = u.HasExams,
+            AllowProfessorCourseCreation = u.AllowProfessorCourseCreation,
             DailyChatMessageLimit = u.DailyChatMessageLimit,
             InstitutionType = u.InstitutionType,
             GradingMode = u.GradingMode,

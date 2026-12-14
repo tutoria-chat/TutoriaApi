@@ -167,6 +167,13 @@ public class ProfessorService : IProfessorService
             }
         }
 
+        if (currentUser != null && currentUser.UserType != "super_admin" && currentUser.UserId != professorId)
+        {
+            var professor = await _userRepository.GetByIdAsync(professorId);
+            if (professor == null || professor.UniversityId != currentUser.UniversityId)
+                throw new UnauthorizedAccessException("Professor belongs to a different university");
+        }
+
         var courseIds = await _accessControl.GetProfessorCourseIdsAsync(professorId);
         return courseIds.ToList();
     }
@@ -254,12 +261,8 @@ public class ProfessorService : IProfessorService
             throw new KeyNotFoundException("Professor not found");
         }
 
-        // Tenant isolation: managers can only update professors in their own university
-        if (currentUser.UserType == UserTypes.Manager
-            && professor.UniversityId != currentUser.UniversityId)
-        {
-            throw new UnauthorizedAccessException("Managers can only update professors in their own university");
-        }
+        // Tenant isolation: only super admins update professors of another university
+        EnsureSameUniversity(professor, currentUser);
 
         // Determine allowed fields based on permissions
         var isUpdatingSelf = currentUser.UserId == id;
@@ -419,6 +422,8 @@ public class ProfessorService : IProfessorService
             throw new KeyNotFoundException("Professor not found");
         }
 
+        EnsureSameUniversity(professor, currentUser);
+
         await _userRepository.DeleteAsync(professor);
     }
 
@@ -440,7 +445,16 @@ public class ProfessorService : IProfessorService
             throw new KeyNotFoundException("Professor not found");
         }
 
+        EnsureSameUniversity(professor, currentUser);
+
         professor.HashedPassword = BCrypt.Net.BCrypt.HashPassword(newPassword);
         await _userRepository.UpdateAsync(professor);
+    }
+
+    /// <summary>Tenant isolation: only super admins act on professors of another university.</summary>
+    private static void EnsureSameUniversity(User professor, User currentUser)
+    {
+        if (currentUser.UserType != "super_admin" && professor.UniversityId != currentUser.UniversityId)
+            throw new UnauthorizedAccessException("Professor belongs to a different university");
     }
 }

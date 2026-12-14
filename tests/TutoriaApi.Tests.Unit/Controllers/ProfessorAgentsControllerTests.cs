@@ -156,7 +156,7 @@ public class ProfessorAgentsControllerTests
     #region GetAllAgents Tests
 
     [Fact]
-    public async Task GetAllAgents_NoUniversityFilter_ReturnsActiveAgents()
+    public async Task GetAllAgents_NoUniversityFilter_ScopedToCallerInstitution()
     {
         // Arrange
         var agents = new List<ProfessorAgent>
@@ -165,7 +165,7 @@ public class ProfessorAgentsControllerTests
             new ProfessorAgent { Id = 2, Name = "Agent 2", IsActive = true }
         };
 
-        _serviceMock.Setup(s => s.GetAllAgentsAsync(null))
+        _serviceMock.Setup(s => s.GetAllAgentsAsync(1)) // staff are scoped to their own institution
             .ReturnsAsync(agents);
 
         // Act
@@ -236,7 +236,8 @@ public class ProfessorAgentsControllerTests
             request.Description,
             request.SystemPrompt,
             request.TutorLanguage,
-            request.AIModelId))
+            request.AIModelId,
+            1))
             .ReturnsAsync(createdAgent);
 
         // Act
@@ -266,6 +267,7 @@ public class ProfessorAgentsControllerTests
             It.IsAny<string?>(),
             It.IsAny<string?>(),
             It.IsAny<string>(),
+            It.IsAny<int?>(),
             It.IsAny<int?>()))
             .ThrowsAsync(new InvalidOperationException("Invalid professor ID"));
 
@@ -293,6 +295,7 @@ public class ProfessorAgentsControllerTests
             It.IsAny<string?>(),
             It.IsAny<string?>(),
             It.IsAny<string>(),
+            It.IsAny<int?>(),
             It.IsAny<int?>()))
             .ThrowsAsync(new InvalidOperationException("Professor already has an agent"));
 
@@ -532,7 +535,7 @@ public class ProfessorAgentsControllerTests
     #region GetProfessorAgentStatus Tests
 
     [Fact]
-    public async Task GetProfessorAgentStatus_NoUniversityIdProvided_ReturnsAllProfessorStatuses()
+    public async Task GetProfessorAgentStatus_NoUniversityIdProvided_ScopedToCallerInstitution()
     {
         // Arrange
         var statuses = new List<CoreDTOs.ProfessorAgentStatusDto>
@@ -557,7 +560,7 @@ public class ProfessorAgentsControllerTests
             }
         };
 
-        _serviceMock.Setup(s => s.GetProfessorAgentStatusAsync(null))
+        _serviceMock.Setup(s => s.GetProfessorAgentStatusAsync(1)) // staff are scoped to their own institution
             .Returns(Task.FromResult<IEnumerable<CoreDTOs.ProfessorAgentStatusDto>>(statuses));
 
         // Act

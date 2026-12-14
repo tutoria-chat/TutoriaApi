@@ -192,7 +192,7 @@ public class ModuleAccessTokensControllerTests
             CreatedByName = "John Doe"
         };
 
-        _serviceMock.Setup(s => s.GetWithDetailsAsync(1))
+        _serviceMock.Setup(s => s.GetWithDetailsAsync(1, It.IsAny<User?>()))
             .ReturnsAsync(viewModel);
 
         // Act
@@ -210,7 +210,7 @@ public class ModuleAccessTokensControllerTests
     public async Task GetModuleAccessToken_NonExistentToken_ReturnsNotFound()
     {
         // Arrange
-        _serviceMock.Setup(s => s.GetWithDetailsAsync(999))
+        _serviceMock.Setup(s => s.GetWithDetailsAsync(999, It.IsAny<User?>()))
             .ReturnsAsync((ModuleAccessTokenDetailViewModel?)null);
 
         // Act
@@ -224,7 +224,7 @@ public class ModuleAccessTokensControllerTests
     public async Task GetModuleAccessToken_ServiceThrowsException_Returns500()
     {
         // Arrange
-        _serviceMock.Setup(s => s.GetWithDetailsAsync(It.IsAny<int>()))
+        _serviceMock.Setup(s => s.GetWithDetailsAsync(It.IsAny<int>(), It.IsAny<User?>()))
             .ThrowsAsync(new Exception("Database error"));
 
         // Act

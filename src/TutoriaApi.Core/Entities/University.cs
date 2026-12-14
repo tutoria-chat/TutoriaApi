@@ -39,6 +39,12 @@ public class University : BaseEntity
     public int DailyChatMessageLimit { get; set; } = 75;
     /// <summary>Provas module (graded exams in the widget) contracted. Off by default; super admin only.</summary>
     public bool HasExams { get; set; }
+
+    /// <summary>
+    /// When true, professors of this institution may create disciplines themselves (they are assigned
+    /// to the ones they create). Off by default; managers or super admins switch it.
+    /// </summary>
+    public bool AllowProfessorCourseCreation { get; set; }
     /// <summary>AI grading: re-analyses allowed per quiz in a rolling 24 hours (never unlimited, min 1).</summary>
     public int GradingDailyReanalysisLimit { get; set; } = 3;
     /// <summary>AI grading: re-analyses allowed per quiz in total; Tutoria staff can grant paid extras.</summary>

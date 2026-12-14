@@ -156,6 +156,24 @@ public class CourseService : ICourseService
         return created;
     }
 
+    public async Task<Course> CreateAsProfessorAsync(Course course, User currentUser)
+    {
+        if (currentUser.UserType != UserTypes.Professor || currentUser.UniversityId != course.UniversityId)
+            throw new UnauthorizedAccessException("Only professors of this institution can create disciplines here");
+
+        var university = await _universityRepository.GetByIdAsync(course.UniversityId)
+            ?? throw new KeyNotFoundException("University not found");
+        if (!university.AllowProfessorCourseCreation)
+            throw new UnauthorizedAccessException("This institution does not let professors create disciplines");
+
+        var created = await CreateAsync(course, currentUser);
+        await _courseRepository.AssignProfessorAsync(created.Id, currentUser.UserId);
+        await _auditLogService.LogAsync(currentUser.UserId, currentUser.Username, created.UniversityId,
+            "AssignProfessor", "ProfessorCourseAssignment", created.Id, $"{currentUser.Username} → {created.Name}",
+            new() { ["Reason"] = (null, "created by the professor") });
+        return created;
+    }
+
     public async Task<CourseWithCountsViewModel> UpdateAsync(int id, Course course, User currentUser)
     {
         var existing = await _courseRepository.GetByIdAsync(id);

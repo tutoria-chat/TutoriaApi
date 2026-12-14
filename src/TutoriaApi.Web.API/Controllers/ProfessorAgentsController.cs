@@ -60,6 +60,10 @@ public class ProfessorAgentsController : ControllerBase
         return int.TryParse(universityIdClaim, out var universityId) ? universityId : null;
     }
 
+    /// <summary>Super admins reach any agent; everyone else only agents of their own institution.</summary>
+    private bool CanReachAgent(ProfessorAgent agent)
+        => IsSuperAdmin() || (GetCurrentUserUniversityId() is int own && agent.UniversityId == own);
+
     [HttpGet("my-agent")]
     public async Task<ActionResult<ProfessorAgentDetailDto>> GetMyAgent()
     {
@@ -116,6 +120,9 @@ public class ProfessorAgentsController : ControllerBase
     {
         try
         {
+            // Institution staff only ever see their own institution (super admins pick one or all).
+            if (!IsSuperAdmin())
+                universityId = GetCurrentUserUniversityId() ?? -1;
             var agents = await _professorAgentService.GetAllAgentsAsync(universityId);
 
             var result = agents.Select(a => new ProfessorAgentListDto
@@ -150,6 +157,8 @@ public class ProfessorAgentsController : ControllerBase
     {
         try
         {
+            if (!IsSuperAdmin())
+                universityId = GetCurrentUserUniversityId() ?? -1;
             var status = await _professorAgentService.GetProfessorAgentStatusAsync(universityId);
             return Ok(status);
         }
@@ -232,7 +241,8 @@ public class ProfessorAgentsController : ControllerBase
                 request.Description,
                 request.SystemPrompt,
                 request.TutorLanguage,
-                request.AIModelId);
+                request.AIModelId,
+                IsSuperAdmin() ? null : GetCurrentUserUniversityId() ?? -1);
 
             return CreatedAtAction(nameof(GetMyAgent), new ProfessorAgentDetailDto
             {
@@ -252,6 +262,10 @@ public class ProfessorAgentsController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
         }
         catch (Exception ex)
         {
@@ -349,6 +363,10 @@ public class ProfessorAgentsController : ControllerBase
     {
         try
         {
+            var agent = await _professorAgentService.GetByIdAsync(id);
+            if (agent == null || !CanReachAgent(agent))
+                return NotFound(new { message = "Professor agent not found" });
+
             var files = await _fileService.GetProfessorAgentFilesAsync(id);
             var dtos = files.Select(f => new FileListDto
             {
@@ -383,7 +401,7 @@ public class ProfessorAgentsController : ControllerBase
         try
         {
             var agent = await _professorAgentService.GetByIdAsync(id);
-            if (agent == null)
+            if (agent == null || !CanReachAgent(agent))
                 return NotFound(new { message = "Professor agent not found" });
 
             var currentUser = _currentUserService.GetCurrentUser();

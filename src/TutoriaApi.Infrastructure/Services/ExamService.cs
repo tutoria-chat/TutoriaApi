@@ -22,16 +22,14 @@ public class ExamService : IExamService
     private readonly IEmailService _email;
     private readonly IAuditLogService _audit;
     private readonly IGradeDeliveryService _gradeDeliveries;
-    private readonly IProfessorCourseRepository _professorCourses;
-    private readonly IUserRepository _users;
+    private readonly ICourseAccessService _courseAccess;
     private readonly ILogger<ExamService> _logger;
 
     public ExamService(IExamRepository exams, ICourseRepository courses, IEmailService email,
-        IAuditLogService audit, IGradeDeliveryService gradeDeliveries, IProfessorCourseRepository professorCourses,
-        IUserRepository users, ILogger<ExamService> logger)
+        IAuditLogService audit, IGradeDeliveryService gradeDeliveries, ICourseAccessService courseAccess,
+        ILogger<ExamService> logger)
     {
-        _professorCourses = professorCourses;
-        _users = users;
+        _courseAccess = courseAccess;
         _exams = exams;
         _courses = courses;
         _email = email;
@@ -718,27 +716,12 @@ public class ExamService : IExamService
     }
 
     /// <summary>
-    /// Super admins: any course. Managers, tutors and coordinators: their institution. Professors:
-    /// only courses they are assigned to (unless institution admin) — Provas carry academic weight.
+    /// Who may work on the course: <see cref="ICourseAccessService"/> (professors only on courses they are
+    /// assigned to unless institution admin — Provas carry academic weight). Then the Provas contract.
     /// </summary>
     private async Task EnsureAccessAsync(Course course, User currentUser)
     {
-        if (currentUser.UserType != UserTypes.SuperAdmin)
-        {
-            if (currentUser.UserType is not (UserTypes.Manager or UserTypes.Tutor
-                or UserTypes.PlatformCoordinator or UserTypes.Professor))
-                throw new UnauthorizedAccessException("Access denied");
-            if (course.UniversityId != currentUser.UniversityId)
-                throw new UnauthorizedAccessException("Access denied: course belongs to a different university");
-            if (currentUser.UserType == UserTypes.Professor
-                && !await _professorCourses.IsProfessorAssignedToCourseAsync(currentUser.UserId, course.Id))
-            {
-                // The DB decides institution admin (a token can outlive a demotion).
-                var me = await _users.GetByIdAsync(currentUser.UserId);
-                if (me?.IsAdmin != true || me.UniversityId != course.UniversityId)
-                    throw new UnauthorizedAccessException("Access denied: professor not assigned to this course");
-            }
-        }
+        await _courseAccess.EnsureAccessAsync(course, currentUser);
         if (course.University is not { HasExams: true })
             throw new ExamsNotContractedException();
     }

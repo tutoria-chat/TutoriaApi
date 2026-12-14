@@ -46,6 +46,8 @@ public class AuthControllerUpdateProfileTests : IDisposable
             Mock.Of<IUserInvitationService>(),
             Mock.Of<IMajorService>(),
             Mock.Of<IUserTokenService>(),
+            Mock.Of<IMfaService>(),
+            Mock.Of<IImpersonationService>(),
             Mock.Of<ILogger<AuthController>>());
 
         _controller.ControllerContext = new ControllerContext

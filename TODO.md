@@ -1,18 +1,18 @@
 # Tutoria API - TODO List
 
-## 🚨 Blocking - tutoria-worker follow-up (course-scoped activities)
-**Status**: Pending | **Priority**: HIGH
+## ✅ Done - tutoria-worker follow-up (course-scoped activities)
+**Status**: Done 2026-12-14 (verified, pinned by tutoria-worker `tests/test_course_scoped_activities.py`) | **Priority**: HIGH
 
 Assignments and the question bank moved from module scope to course scope
 (migration `MoveActivitiesToCourseScope`). `tutoria-worker` is a separate repo and
 still speaks the old contract — it must ship with this change:
 
-- [ ] Quiz-upload SQS payload is now `{ job_id, course_id }` (was `{ job_id, module_id }`)
+- [x] Quiz-upload SQS payload is now `{ job_id, course_id }` (was `{ job_id, module_id }`)
   - Producer: `SqsMessagingService.SendQuizUploadJobAsync`
-- [ ] `QuizUploadJobs.ModuleId` no longer exists — read `CourseId`
-- [ ] `QuizExtractorService` now takes a `Course` (was `Module`) and writes
+- [x] `QuizUploadJobs.ModuleId` no longer exists — read `CourseId`
+- [x] `QuizExtractorService` now takes a `Course` (was `Module`) and writes
       `Quiz.course_id` with `module_id = NULL` (tutoria-api `app/services/quiz_extractor.py`)
-- [ ] Quiz *generation* stays module-triggered; `quiz_generator.py` already fills
+- [x] Quiz *generation* stays module-triggered; `quiz_generator.py` already fills
       `course_id` from the module's course, so no worker change is expected there —
       verify the worker doesn't set `module_id`/numbering itself
 
@@ -30,16 +30,30 @@ still speaks the old contract — it must ship with this change:
   - See CLAUDE.md "Configuration & Secrets Management" for current setup
 
 ### Multi-Factor Authentication (TOTP)
-**Status**: Pending | **Priority**: HIGH
+**Status**: ✅ Backend done 2026-12-14 (AVA Phase 0) | **Priority**: HIGH
 
-- [ ] Implement TOTP-based MFA with Google/Microsoft Authenticator
-  - Install `Otp.NET` and `QRCoder` NuGet packages
-  - Add MFA fields to User entity (MfaEnabled, MfaSecretKey, etc.)
-  - Create MfaBackupCode and MfaAuditLog entities
-  - Implement MFA setup, enable, disable, verify endpoints
-  - Update login flow to handle MFA verification
-  - **Cost**: $0 (TOTP is free)
-  - **Timeline**: 2 weeks
+- [x] TOTP MFA for staff (RFC 6238 in-house, no Otp.NET/QRCoder: the dashboard draws the QR from `otpauthUri`)
+  - `UserMfas`, `UserMfaBackupCodes` (10, BCrypt), `MfaLoginChallenges`; audit entries instead of a separate MFA log
+  - status/setup/enable/disable, super admin reset, login second step `POST api/auth/mfa/verify` (see CLAUDE.md)
+- [ ] Owner: set `Mfa:SecretEncryptionKey` (base64 of 32 bytes) in SSM / Key Vault for dev, then prod
+- [ ] Dashboard: settings page (QR + backup codes), login second step
+- [ ] tutoria-api: the staff matrícula login into the widget does not ask for the second factor yet
+- [ ] Later: offer/require MFA by role (e.g. mandatory for super admins and managers)
+
+### "Entrar como" (impersonation) + RS256/JWKS
+**Status**: ✅ Backend done 2026-12-14 (AVA Phase 0)
+
+- [x] Impersonation with audit, 60-min session-bound token, blocked sensitive actions (CLAUDE.md)
+- [ ] Dashboard: start dialog (reason), banner with "Sair", stop
+- [x] Optional RS256 signing + `/.well-known/jwks.json` (off until `Jwt:RsaPrivateKeyPem` + `Jwt:RsaKeyId` are set)
+- [ ] tutoria-api verifies tokens with the JWKS (then the owner sets the RSA key; HS256 tokens keep working meanwhile)
+
+### Cross-tenant safety net
+- [x] `tests/TutoriaApi.Tests.Integration` (Docker + PostgreSQL): sweep of every id-taking GET/PUT/DELETE across
+  institutions; leaks it found are fixed (CLAUDE.md). Excluded from CI to save minutes — run locally before pushing.
+- [ ] Extend the sweep to POST endpoints with ids in the body
+- [ ] Move `AssignmentService`, `CourseEventService`, `CalendarImportJobService`, `FileService`, `ModuleService`,
+  `VideoTranscriptionService`, `CourseLifecycleService` onto `ICourseAccessService` once their rule is meant to match
 
 ### Auth API Security Improvements
 **Status**: Pending | **Priority**: MEDIUM
