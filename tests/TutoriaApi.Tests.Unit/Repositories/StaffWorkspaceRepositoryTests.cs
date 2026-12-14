@@ -147,6 +147,19 @@ public class StaffWorkspaceRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task GetCoursesAsync_CourseWideInstructions_CountAsAssistantInstructions()
+    {
+        // Anatomia's only module has an empty prompt: the course-wide default is what the assistant uses.
+        var anatomia = _context.Courses.Single(c => c.Id == 2);
+        anatomia.AssistantInstructions = "Use exemplos clínicos.";
+        _context.SaveChanges();
+
+        var rows = await _repository.GetCoursesAsync(Uni1, Now, 200);
+
+        Assert.True(rows.Single(r => r.Id == 2).HasAssistantInstructions);
+    }
+
+    [Fact]
     public async Task GetCoursesAsync_Professor_OnlyAssigned()
     {
         var rows = await _repository.GetCoursesAsync(Prof10, Now, 200);

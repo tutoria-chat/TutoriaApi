@@ -28,6 +28,12 @@ public class Course : BaseEntity
     /// </summary>
     public string? EnemArea { get; set; }
 
+    /// <summary>
+    /// Course-wide assistant instructions. A module without its own SystemPrompt uses these
+    /// (see <c>AssistantInstructionsRule</c>); null = the built-in default.
+    /// </summary>
+    public string? AssistantInstructions { get; set; }
+
     // ── Lifecycle (see CourseLifecycle) ─────────────────────────────────────
 
     /// <summary>How long a cohort keeps the course (1–24 months). Null = no auto-removal.</summary>

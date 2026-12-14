@@ -928,8 +928,8 @@ students who sign up and log in themselves:
 - A context built without a tenant context (`new TutoriaDbContext(options)`: design-time tools, older tests) is
   unfiltered. The container always uses the constructor with `ITenantContext` (`TenantWiringTests`).
 - "May this staff member work on this discipline?" has one answer: `ICourseAccessService` (`GetScopeAsync` gives the
-  same rule as a list filter). New features call it instead of repeating the rule. `ExamService` and
-  `ModuleAccessTokenService` use it. Still on their own, different rules (leave them until their rule is meant to
+  same rule as a list filter). New features call it instead of repeating the rule. `ExamService`,
+  `ModuleAccessTokenService` and `CourseContentService` use it. Still on their own, different rules (leave them until their rule is meant to
   change): `AssignmentService`, `CourseEventService`, `CalendarImportJobService`, `FileService` (any staff of the
   institution, no assignment check), `CourseLifecycleService.CanManageAsync`, `ModuleService`,
   `VideoTranscriptionService` (institution admin read from the token, not the database).
@@ -948,6 +948,27 @@ students who sign up and log in themselves:
   ids), professor agents (list/status with `?universityId=`, agent files, create for another institution's professor,
   agent files via `api/files/*`), permissions of another institution's users (read and replace), user detail and
   memberships (`api/users/{id}`, `/universities`), file status (`PUT api/files/{id}/status`).
+
+### Course outline ("Conteúdo": module order, course assistant, task placement, reprocess)
+- Migration `AddCourseOutline`. `Module.Position` (backfilled per course by name, then id; new modules = max + 1):
+  a course's modules are listed by position, then name (course detail `modules` = active modules only,
+  `GET api/modules?courseId=`). `PUT api/courses/{courseId}/modules/order { moduleIds }` = exactly the course's active
+  modules, each once (else 400 `invalid_module_order`), 204; audit `ReorderModules`.
+- `Course.AssistantInstructions` = course-wide default. Effective instructions of a module (rule in
+  `Core/Utilities/AssistantInstructionsRule.cs`, mirrored in Python `tutoria_shared/utils/assistant_instructions.py`):
+  module `SystemPrompt` if non-blank, else the course text if non-blank, else the built-in default of the caller.
+  `SystemPrompt` stays NOT NULL: "" = follow the course (allowed on create and update; null on update = unchanged).
+  `GET/PUT api/courses/{id}/assistant`; audit `UpdateAssistantInstructions` (module prompt changes: `Update` Module;
+  the controller edits a copy so the service sees the change). Max 20,000 characters (400 `instructions_too_long`).
+  Staff home `hasAssistantInstructions` counts the course text too.
+- `Assignment.ModuleId` (nullable, FK SET NULL; soft-deleting a module also clears it) is placement only: the course
+  owns the task. Create (`ModuleId` form field) and update (`moduleId`: absent = unchanged, null = clear) refuse a module
+  of another course (400 `module_not_in_course`); `GET api/assignments?courseId=&moduleId=` filters.
+- `POST api/files/{id}/reprocess`: one module file back to pending + re-queued (extraction, or the transcription of a
+  YouTube file); 503 `reprocess_unavailable` (status restored) when the queue refuses. The worker skips "ready" files,
+  so the status is reset BEFORE the job is sent.
+- New endpoints use `ICourseAccessService` (`CourseContentService`); the sweep covers the GET/PUTs, POST reprocess is
+  checked in `CourseOutlineTests`. Deploy this migration before tutoria-api/tutoria-worker (they map the new columns).
 
 ### Staff home and corrections inbox (`api/staff`)
 - `StaffController` → `StaffWorkspaceService` → `StaffWorkspaceRepository` (grouped queries, no N+1). Scope =

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using TutoriaApi.Core.Constants;
 using TutoriaApi.Core.Entities;
+using TutoriaApi.Core.Exceptions;
 using TutoriaApi.Core.Interfaces;
 
 namespace TutoriaApi.Infrastructure.Services;
@@ -9,34 +10,37 @@ public class AssignmentService : IAssignmentService
 {
     private readonly IAssignmentRepository _assignmentRepository;
     private readonly ICourseRepository _courseRepository;
+    private readonly IModuleRepository _moduleRepository;
     private readonly IBlobStorageService _blobStorageService;
     private readonly ILogger<AssignmentService> _logger;
 
     public AssignmentService(
         IAssignmentRepository assignmentRepository,
         ICourseRepository courseRepository,
+        IModuleRepository moduleRepository,
         IBlobStorageService blobStorageService,
         ILogger<AssignmentService> logger)
     {
         _assignmentRepository = assignmentRepository;
         _courseRepository = courseRepository;
+        _moduleRepository = moduleRepository;
         _blobStorageService = blobStorageService;
         _logger = logger;
     }
 
     public async Task<(List<Assignment> Items, int Total)> GetPagedAsync(
-        int courseId, int page, int pageSize, User currentUser)
+        int courseId, int page, int pageSize, User currentUser, int? moduleId = null)
     {
         var course = await EnsureCourseAccessAsync(courseId, currentUser);
         RequireAssignmentsFeature(course);
-        return await _assignmentRepository.GetPagedByCourseIdAsync(courseId, page, pageSize);
+        return await _assignmentRepository.GetPagedByCourseIdAsync(courseId, page, pageSize, true, moduleId);
     }
 
-    public async Task<List<Assignment>> GetPublishedByCourseAsync(int courseId, User currentUser)
+    public async Task<List<Assignment>> GetPublishedByCourseAsync(int courseId, User currentUser, int? moduleId = null)
     {
         var course = await EnsureCourseAccessAsync(courseId, currentUser);
         RequireAssignmentsFeature(course);
-        return await _assignmentRepository.GetPublishedByCourseIdAsync(courseId);
+        return await _assignmentRepository.GetPublishedByCourseIdAsync(courseId, moduleId);
     }
 
     public async Task<AssignmentWithDownloadUrl?> GetByIdAsync(int id, User currentUser)
@@ -70,13 +74,17 @@ public class AssignmentService : IAssignmentService
         Stream fileStream, string originalFileName, string contentType, long fileSize,
         Stream? rubricStream, string? rubricFileName, string? rubricContentType, long? rubricSize,
         User currentUser,
-        List<ContextFileUpload>? contextFiles = null)
+        List<ContextFileUpload>? contextFiles = null,
+        int? moduleId = null)
     {
         var course = await EnsureCourseAccessAsync(courseId, currentUser);
 
         if (course.University is not { HasAssignments: true })
             throw new InvalidOperationException(
                 "Assignments feature is not enabled for this university");
+
+        // Checked before any upload, so a refused placement leaves nothing behind in storage.
+        var module = moduleId.HasValue ? await RequireModuleOfCourseAsync(moduleId.Value, courseId) : null;
 
         var extension = Path.GetExtension(originalFileName);
         var s3Key = $"assignments/courses/{courseId}/{Guid.NewGuid()}{extension}";
@@ -107,9 +115,11 @@ public class AssignmentService : IAssignmentService
             RubricContentType = rubricContentType,
             RubricFileSizeBytes = rubricSize,
             CreatedByUserId = currentUser.UserId,
+            ModuleId = module?.Id,
         };
 
         await _assignmentRepository.AddAsync(assignment);
+        assignment.Module = module;
 
         if (contextFiles?.Count > 0)
         {
@@ -138,12 +148,20 @@ public class AssignmentService : IAssignmentService
 
     public async Task<Assignment> UpdateAsync(
         int id, string title, string? description, DateTime dueDate,
-        string? keywords, string? gradingCriteria, User currentUser)
+        string? keywords, string? gradingCriteria, User currentUser,
+        bool setModule = false, int? moduleId = null)
     {
         var assignment = await _assignmentRepository.GetByIdWithCourseAsync(id)
             ?? throw new KeyNotFoundException($"Assignment {id} not found");
 
         await EnsureCourseAccessAsync(assignment.CourseId, currentUser, assignment.Course);
+
+        if (setModule)
+        {
+            var module = moduleId.HasValue ? await RequireModuleOfCourseAsync(moduleId.Value, assignment.CourseId) : null;
+            assignment.ModuleId = module?.Id;
+            assignment.Module = module;
+        }
 
         assignment.Title = title;
         assignment.Description = description;
@@ -177,6 +195,15 @@ public class AssignmentService : IAssignmentService
         assignment.IsPublished = !assignment.IsPublished;
         await _assignmentRepository.UpdateAsync(assignment);
         return assignment;
+    }
+
+    /// <summary>Placement only: the module must be an active module of the task's own course.</summary>
+    private async Task<Module> RequireModuleOfCourseAsync(int moduleId, int courseId)
+    {
+        var module = await _moduleRepository.GetByIdAsync(moduleId);
+        if (module == null || module.CourseId != courseId)
+            throw new ApiErrorException(400, "module_not_in_course", "O módulo escolhido não pertence a esta disciplina.");
+        return module;
     }
 
     private static void RequireAssignmentsFeature(Course course)

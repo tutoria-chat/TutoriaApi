@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Moq;
 using TutoriaApi.Core.Entities;
+using TutoriaApi.Core.Exceptions;
 using TutoriaApi.Core.Interfaces;
 using TutoriaApi.Infrastructure.Services;
 using Xunit;
@@ -14,6 +15,7 @@ public class AssignmentServiceTests
 {
     private readonly Mock<IAssignmentRepository> _assignmentRepoMock = new();
     private readonly Mock<ICourseRepository> _courseRepoMock = new();
+    private readonly Mock<IModuleRepository> _moduleRepoMock = new();
     private readonly Mock<IBlobStorageService> _blobMock = new();
     private readonly AssignmentService _service;
 
@@ -40,6 +42,7 @@ public class AssignmentServiceTests
         _service = new AssignmentService(
             _assignmentRepoMock.Object,
             _courseRepoMock.Object,
+            _moduleRepoMock.Object,
             _blobMock.Object,
             Mock.Of<ILogger<AssignmentService>>());
     }
@@ -225,5 +228,152 @@ public class AssignmentServiceTests
 
         await Assert.ThrowsAsync<KeyNotFoundException>(
             () => _service.UpdateAsync(7, "t", null, DateTime.UtcNow, null, null, Manager));
+    }
+
+    // ── Module placement (placement only; the course stays the owner) ─────────────
+
+    private static Module ModuleOfCourse(int id, int courseId) => new()
+    {
+        Id = id, CourseId = courseId, Name = $"Módulo {id}", Code = $"M{id}", SystemPrompt = "",
+    };
+
+    [Fact]
+    public async Task GetPagedAsync_WithModuleId_FiltersByModule()
+    {
+        _courseRepoMock.Setup(r => r.GetWithDetailsAsync(5)).ReturnsAsync(CourseWith());
+        _assignmentRepoMock.Setup(r => r.GetPagedByCourseIdAsync(5, 1, 20, true, 8))
+            .ReturnsAsync((new List<Assignment>(), 0));
+
+        await _service.GetPagedAsync(5, 1, 20, Manager, moduleId: 8);
+
+        _assignmentRepoMock.Verify(r => r.GetPagedByCourseIdAsync(5, 1, 20, true, 8), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetPublishedByCourseAsync_WithModuleId_FiltersByModule()
+    {
+        _courseRepoMock.Setup(r => r.GetWithDetailsAsync(5)).ReturnsAsync(CourseWith());
+        _assignmentRepoMock.Setup(r => r.GetPublishedByCourseIdAsync(5, 8)).ReturnsAsync([]);
+
+        await _service.GetPublishedByCourseAsync(5, Manager, moduleId: 8);
+
+        _assignmentRepoMock.Verify(r => r.GetPublishedByCourseIdAsync(5, 8), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAsync_ModuleOfSameCourse_PlacesTask()
+    {
+        _courseRepoMock.Setup(r => r.GetWithDetailsAsync(5)).ReturnsAsync(CourseWith());
+        _moduleRepoMock.Setup(r => r.GetByIdAsync(8)).ReturnsAsync(ModuleOfCourse(8, 5));
+        _assignmentRepoMock.Setup(r => r.AddAsync(It.IsAny<Assignment>())).ReturnsAsync((Assignment a) => a);
+
+        using var stream = new MemoryStream([1]);
+        var created = await _service.CreateAsync(
+            5, "Ensaio", null, DateTime.UtcNow.AddDays(3), null, null,
+            stream, "t.pdf", "application/pdf", 1,
+            null, null, null, null, Manager, moduleId: 8);
+
+        Assert.Equal(8, created.ModuleId);
+        Assert.Equal("Módulo 8", created.Module?.Name);
+        Assert.Equal(5, created.CourseId);
+    }
+
+    [Fact]
+    public async Task CreateAsync_ModuleOfAnotherCourse_Refuses_BeforeAnyUpload()
+    {
+        _courseRepoMock.Setup(r => r.GetWithDetailsAsync(5)).ReturnsAsync(CourseWith());
+        _moduleRepoMock.Setup(r => r.GetByIdAsync(8)).ReturnsAsync(ModuleOfCourse(8, 6));
+
+        using var stream = new MemoryStream([1]);
+        var ex = await Assert.ThrowsAsync<ApiErrorException>(() => _service.CreateAsync(
+            5, "Ensaio", null, DateTime.UtcNow.AddDays(3), null, null,
+            stream, "t.pdf", "application/pdf", 1,
+            null, null, null, null, Manager, moduleId: 8));
+
+        Assert.Equal(400, ex.Status);
+        Assert.Equal("module_not_in_course", ex.Code);
+        _blobMock.Verify(b => b.UploadFileAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _assignmentRepoMock.Verify(r => r.AddAsync(It.IsAny<Assignment>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateAsync_DeletedOrUnknownModule_Refuses()
+    {
+        _courseRepoMock.Setup(r => r.GetWithDetailsAsync(5)).ReturnsAsync(CourseWith());
+        _moduleRepoMock.Setup(r => r.GetByIdAsync(8)).ReturnsAsync((Module?)null);
+
+        using var stream = new MemoryStream([1]);
+        var ex = await Assert.ThrowsAsync<ApiErrorException>(() => _service.CreateAsync(
+            5, "Ensaio", null, DateTime.UtcNow.AddDays(3), null, null,
+            stream, "t.pdf", "application/pdf", 1,
+            null, null, null, null, Manager, moduleId: 8));
+
+        Assert.Equal("module_not_in_course", ex.Code);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ModuleNotSent_KeepsPlacement()
+    {
+        var assignment = AssignmentOfCourse(CourseWith());
+        assignment.ModuleId = 8;
+        _assignmentRepoMock.Setup(r => r.GetByIdWithCourseAsync(7)).ReturnsAsync(assignment);
+
+        var result = await _service.UpdateAsync(7, "t", null, DateTime.UtcNow, null, null, Manager);
+
+        Assert.Equal(8, result.ModuleId);
+        _moduleRepoMock.Verify(r => r.GetByIdAsync(It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ModuleNull_ClearsPlacement()
+    {
+        var assignment = AssignmentOfCourse(CourseWith());
+        assignment.ModuleId = 8;
+        _assignmentRepoMock.Setup(r => r.GetByIdWithCourseAsync(7)).ReturnsAsync(assignment);
+
+        var result = await _service.UpdateAsync(7, "t", null, DateTime.UtcNow, null, null, Manager,
+            setModule: true, moduleId: null);
+
+        Assert.Null(result.ModuleId);
+        _assignmentRepoMock.Verify(r => r.UpdateAsync(assignment), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ModuleOfSameCourse_MovesTask()
+    {
+        var assignment = AssignmentOfCourse(CourseWith());
+        _assignmentRepoMock.Setup(r => r.GetByIdWithCourseAsync(7)).ReturnsAsync(assignment);
+        _moduleRepoMock.Setup(r => r.GetByIdAsync(9)).ReturnsAsync(ModuleOfCourse(9, 5));
+
+        var result = await _service.UpdateAsync(7, "t", null, DateTime.UtcNow, null, null, Manager,
+            setModule: true, moduleId: 9);
+
+        Assert.Equal(9, result.ModuleId);
+        Assert.Equal(5, result.CourseId);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ModuleOfAnotherCourse_RefusesAndSavesNothing()
+    {
+        var assignment = AssignmentOfCourse(CourseWith());
+        _assignmentRepoMock.Setup(r => r.GetByIdWithCourseAsync(7)).ReturnsAsync(assignment);
+        _moduleRepoMock.Setup(r => r.GetByIdAsync(9)).ReturnsAsync(ModuleOfCourse(9, 6));
+
+        var ex = await Assert.ThrowsAsync<ApiErrorException>(() => _service.UpdateAsync(
+            7, "t", null, DateTime.UtcNow, null, null, Manager, setModule: true, moduleId: 9));
+
+        Assert.Equal("module_not_in_course", ex.Code);
+        _assignmentRepoMock.Verify(r => r.UpdateAsync(It.IsAny<Assignment>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_OtherUniversity_RefusedBeforeModuleCheck()
+    {
+        var assignment = AssignmentOfCourse(CourseWith(universityId: 99));
+        _assignmentRepoMock.Setup(r => r.GetByIdWithCourseAsync(7)).ReturnsAsync(assignment);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.UpdateAsync(
+            7, "t", null, DateTime.UtcNow, null, null, Manager, setModule: true, moduleId: 9));
+        _moduleRepoMock.Verify(r => r.GetByIdAsync(It.IsAny<int>()), Times.Never);
     }
 }

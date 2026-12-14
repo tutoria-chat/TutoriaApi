@@ -58,8 +58,9 @@ public class CourseService : ICourseService
             return null;
         }
 
-        // Get module IDs
-        var moduleIds = course.Modules?.Select(m => m.Id).ToList() ?? new List<int>();
+        // The course outline: active modules by position, then name (soft-deleted modules stay out).
+        var modules = await _moduleRepository.GetOutlineByCourseIdAsync(id);
+        var moduleIds = modules.Select(m => m.Id).ToList();
 
         // Get counts from repository
         var fileCounts = await _moduleRepository.GetFileCountsAsync(moduleIds);
@@ -72,7 +73,7 @@ public class CourseService : ICourseService
         {
             Course = course,
             University = course.University,
-            Modules = course.Modules?.ToList() ?? new List<Module>(),
+            Modules = modules,
             ModuleFileCounts = fileCounts,
             ModuleTokenCounts = tokenCounts,
             Students = students

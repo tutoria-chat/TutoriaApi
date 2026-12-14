@@ -118,6 +118,7 @@ public class ModulesController : ControllerBase
                 CourseType = vm.Module.CourseType,
                 FilesCount = vm.FilesCount,
                 TokensCount = vm.TokensCount,
+                Position = vm.Module.Position,
                 CreatedAt = vm.Module.CreatedAt,
                 UpdatedAt = vm.Module.UpdatedAt
             }).ToList();
@@ -204,6 +205,7 @@ public class ModulesController : ControllerBase
                 LastPromptImprovedAt = module.LastPromptImprovedAt,
                 PromptImprovementCount = module.PromptImprovementCount,
                 TutorLanguage = module.TutorLanguage,
+                Position = module.Position,
                 Files = files.Select(f => new FileListDto
                 {
                     Id = f.Id,
@@ -294,7 +296,8 @@ public class ModulesController : ControllerBase
                 Name = request.Name,
                 Code = request.Code,
                 Description = request.Description,
-                SystemPrompt = request.SystemPrompt,
+                // Empty or missing = the module follows the course-wide assistant instructions.
+                SystemPrompt = request.SystemPrompt ?? string.Empty,
                 Semester = request.Semester,
                 Year = request.Year,
                 CourseId = request.CourseId,
@@ -321,6 +324,7 @@ public class ModulesController : ControllerBase
                 AIModelId = created.AIModelId,
                 CourseType = created.CourseType,
                 TutorLanguage = created.TutorLanguage,
+                Position = created.Position,
                 PromptImprovementCount = created.PromptImprovementCount,
                 Files = new List<FileListDto>(),
                 CreatedAt = created.CreatedAt,
@@ -359,11 +363,28 @@ public class ModulesController : ControllerBase
                 return NotFound(new { message = "Module not found" });
             }
 
-            var existing = await _moduleService.GetByIdAsync(id);
-            if (existing == null)
+            var stored = await _moduleService.GetByIdAsync(id);
+            if (stored == null)
             {
                 return NotFound(new { message = "Module not found" });
             }
+
+            // Work on a copy: the stored entity is the tracked instance the service compares against,
+            // so editing it in place would hide every change from the audit log.
+            var existing = new Module
+            {
+                Id = stored.Id,
+                Name = stored.Name,
+                Code = stored.Code,
+                Description = stored.Description,
+                SystemPrompt = stored.SystemPrompt,
+                Semester = stored.Semester,
+                Year = stored.Year,
+                CourseId = stored.CourseId,
+                TutorLanguage = stored.TutorLanguage,
+                AIModelId = stored.AIModelId,
+                CourseType = stored.CourseType,
+            };
 
             // Apply updates from request
             if (!string.IsNullOrWhiteSpace(request.Name))
@@ -375,8 +396,9 @@ public class ModulesController : ControllerBase
             if (request.Description != null)
                 existing.Description = request.Description;
 
-            if (!string.IsNullOrWhiteSpace(request.SystemPrompt))
-                existing.SystemPrompt = request.SystemPrompt;
+            // Null = unchanged; blank = clear (the module then follows the course-wide instructions).
+            if (request.SystemPrompt != null)
+                existing.SystemPrompt = string.IsNullOrWhiteSpace(request.SystemPrompt) ? string.Empty : request.SystemPrompt;
 
             if (request.Semester.HasValue)
                 existing.Semester = request.Semester;
@@ -448,6 +470,7 @@ public class ModulesController : ControllerBase
                 LastPromptImprovedAt = updated.LastPromptImprovedAt,
                 PromptImprovementCount = updated.PromptImprovementCount,
                 TutorLanguage = updated.TutorLanguage,
+                Position = updated.Position,
                 Files = viewModel?.Files?.Select(f => new FileListDto
                 {
                     Id = f.Id,

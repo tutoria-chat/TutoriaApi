@@ -155,6 +155,7 @@ public class CoursesController : ControllerBase
                 EnemArea = vm.Course.EnemArea,
                 DurationMonths = vm.Course.DurationMonths,
                 DeactivatedAt = vm.Course.DeactivatedAt,
+                AssistantInstructions = vm.Course.AssistantInstructions,
                 ModulesCount = vm.ModulesCount,
                 ProfessorsCount = vm.ProfessorsCount,
                 StudentsCount = vm.StudentsCount,
@@ -216,6 +217,7 @@ public class CoursesController : ControllerBase
                 EnemArea = viewModel.Course.EnemArea,
                 DurationMonths = viewModel.Course.DurationMonths,
                 DeactivatedAt = viewModel.Course.DeactivatedAt,
+                AssistantInstructions = viewModel.Course.AssistantInstructions,
                 University = viewModel.University != null ? new UniversityDto
                 {
                     Id = viewModel.University.Id,
@@ -237,6 +239,7 @@ public class CoursesController : ControllerBase
                     Year = m.Year,
                     FilesCount = viewModel.ModuleFileCounts.GetValueOrDefault(m.Id, 0),
                     TokensCount = viewModel.ModuleTokenCounts.GetValueOrDefault(m.Id, 0),
+                    Position = m.Position,
                     UpdatedAt = m.UpdatedAt
                 }).ToList(),
                 Students = viewModel.Students.Select(s => new StudentDto
@@ -362,6 +365,7 @@ public class CoursesController : ControllerBase
                 EnemArea = viewModel.Course.EnemArea,
                 DurationMonths = viewModel.Course.DurationMonths,
                 DeactivatedAt = viewModel.Course.DeactivatedAt,
+                AssistantInstructions = viewModel.Course.AssistantInstructions,
                 ModulesCount = viewModel.ModulesCount,
                 ProfessorsCount = viewModel.ProfessorsCount,
                 StudentsCount = viewModel.StudentsCount,
@@ -447,6 +451,7 @@ public class CoursesController : ControllerBase
                 EnemArea = viewModel.Course.EnemArea,
                 DurationMonths = viewModel.Course.DurationMonths,
                 DeactivatedAt = viewModel.Course.DeactivatedAt,
+                AssistantInstructions = viewModel.Course.AssistantInstructions,
                 ModulesCount = viewModel.ModulesCount,
                 ProfessorsCount = viewModel.ProfessorsCount,
                 StudentsCount = viewModel.StudentsCount,

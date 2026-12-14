@@ -12,15 +12,19 @@ public class AssignmentRepository : Repository<Assignment>, IAssignmentRepositor
     }
 
     public async Task<(List<Assignment> Items, int Total)> GetPagedByCourseIdAsync(
-        int courseId, int page, int pageSize, bool includeUnpublished = true)
+        int courseId, int page, int pageSize, bool includeUnpublished = true, int? moduleId = null)
     {
         var query = _dbSet
             .Include(a => a.CreatedBy)
             .Include(a => a.ContextFiles)
+            .Include(a => a.Module)
             .Where(a => a.CourseId == courseId && a.IsActive);
 
         if (!includeUnpublished)
             query = query.Where(a => a.IsPublished);
+
+        if (moduleId.HasValue)
+            query = query.Where(a => a.ModuleId == moduleId.Value);
 
         var total = await query.CountAsync();
         var items = await query
@@ -39,6 +43,7 @@ public class AssignmentRepository : Repository<Assignment>, IAssignmentRepositor
                 .ThenInclude(c => c.University)
             .Include(a => a.CreatedBy)
             .Include(a => a.ContextFiles)
+            .Include(a => a.Module)
             .FirstOrDefaultAsync(a => a.Id == id);
     }
 
@@ -48,11 +53,17 @@ public class AssignmentRepository : Repository<Assignment>, IAssignmentRepositor
         await _context.SaveChangesAsync();
     }
 
-    public async Task<List<Assignment>> GetPublishedByCourseIdAsync(int courseId)
+    public async Task<List<Assignment>> GetPublishedByCourseIdAsync(int courseId, int? moduleId = null)
     {
-        return await _dbSet
+        var query = _dbSet
             .Include(a => a.ContextFiles)
-            .Where(a => a.CourseId == courseId && a.IsActive && a.IsPublished)
+            .Include(a => a.Module)
+            .Where(a => a.CourseId == courseId && a.IsActive && a.IsPublished);
+
+        if (moduleId.HasValue)
+            query = query.Where(a => a.ModuleId == moduleId.Value);
+
+        return await query
             .OrderBy(a => a.DueDate)
             .ToListAsync();
     }

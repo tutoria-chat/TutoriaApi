@@ -20,6 +20,9 @@ public class Module : BaseEntity
     public CourseType? CourseType { get; set; }
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Order of the module inside its course outline (0-based; ties fall back to the name).</summary>
+    public int Position { get; set; }
+
     // Navigation properties
     public Course Course { get; set; } = null!;
     public AIModel? AIModel { get; set; }

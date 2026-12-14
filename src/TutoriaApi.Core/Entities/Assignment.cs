@@ -7,6 +7,13 @@ public class Assignment : BaseEntity
     public int CourseId { get; set; }
     public Course Course { get; set; } = null!;
 
+    /// <summary>
+    /// Optional placement in one module of the course outline. Placement only: the course stays the
+    /// owner and every student of the course still sees the task. Cleared when the module is deleted.
+    /// </summary>
+    public int? ModuleId { get; set; }
+    public Module? Module { get; set; }
+
     public required string Title { get; set; }
     public string? Description { get; set; }
 

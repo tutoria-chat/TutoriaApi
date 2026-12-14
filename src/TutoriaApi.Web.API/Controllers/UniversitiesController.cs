@@ -155,6 +155,7 @@ public class UniversitiesController : ControllerBase
                 Description = c.Course.Description,
                 UniversityId = c.Course.UniversityId,
                 UniversityName = viewModel.University.Name,
+                AssistantInstructions = c.Course.AssistantInstructions,
                 ModulesCount = c.ModulesCount,
                 ProfessorsCount = c.ProfessorsCount,
                 StudentsCount = c.StudentsCount,

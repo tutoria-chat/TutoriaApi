@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TutoriaApi.Core.Entities;
+using TutoriaApi.Core.Exceptions;
 using TutoriaApi.Core.Interfaces;
 using TutoriaApi.Web.API.DTOs;
 
@@ -30,7 +31,8 @@ public class AssignmentsController : ControllerBase
         [FromQuery] int courseId = 0,
         [FromQuery] bool publishedOnly = false,
         [FromQuery] int page = 1,
-        [FromQuery] int size = 20)
+        [FromQuery] int size = 20,
+        [FromQuery] int? moduleId = null)
     {
         if (courseId <= 0)
             return BadRequest(new { message = "courseId is required" });
@@ -46,7 +48,7 @@ public class AssignmentsController : ControllerBase
             // Read-only consumers (e.g. the module page) ask for the published set only
             if (publishedOnly)
             {
-                var publishedItems = await _assignmentService.GetPublishedByCourseAsync(courseId, currentUser);
+                var publishedItems = await _assignmentService.GetPublishedByCourseAsync(courseId, currentUser, moduleId);
                 var publishedDtos = publishedItems.Select(a => MapToListDto(a)).ToList();
                 return Ok(new PaginatedResponse<AssignmentListDto>
                 {
@@ -59,7 +61,7 @@ public class AssignmentsController : ControllerBase
             }
 
             // Management view: all assignments (incl. unpublished) for the course
-            var (items, total) = await _assignmentService.GetPagedAsync(courseId, page, size, currentUser);
+            var (items, total) = await _assignmentService.GetPagedAsync(courseId, page, size, currentUser, moduleId);
             var dtos = items.Select(a => MapToListDto(a)).ToList();
 
             return Ok(new PaginatedResponse<AssignmentListDto>
@@ -91,6 +93,8 @@ public class AssignmentsController : ControllerBase
         Id = a.Id,
         CourseId = a.CourseId,
         CourseName = a.Course?.Name,
+        ModuleId = a.ModuleId,
+        ModuleName = a.ModuleId.HasValue ? a.Module?.Name : null,
         Title = a.Title,
         Description = a.Description,
         DueDate = a.DueDate,
@@ -127,6 +131,8 @@ public class AssignmentsController : ControllerBase
             {
                 Id = a.Id,
                 CourseId = a.CourseId,
+                ModuleId = a.ModuleId,
+                ModuleName = a.ModuleId.HasValue ? a.Module?.Name : null,
                 Title = a.Title,
                 Description = a.Description,
                 DueDate = a.DueDate,
@@ -218,7 +224,8 @@ public class AssignmentsController : ControllerBase
                 request.RubricFile?.ContentType,
                 request.RubricFile?.Length,
                 _currentUserService.GetCurrentUser(),
-                contextUploads);
+                contextUploads,
+                request.ModuleId);
 
             rubricStream?.Dispose();
             if (contextUploads != null)
@@ -228,6 +235,8 @@ public class AssignmentsController : ControllerBase
             {
                 Id = assignment.Id,
                 CourseId = assignment.CourseId,
+                ModuleId = assignment.ModuleId,
+                ModuleName = assignment.ModuleId.HasValue ? assignment.Module?.Name : null,
                 Title = assignment.Title,
                 Description = assignment.Description,
                 DueDate = assignment.DueDate,
@@ -244,6 +253,10 @@ public class AssignmentsController : ControllerBase
                 CreatedAt = assignment.CreatedAt,
                 UpdatedAt = assignment.UpdatedAt,
             });
+        }
+        catch (ApiErrorException ex)
+        {
+            return StatusCode(ex.Status, new { code = ex.Code, message = ex.Message });
         }
         catch (KeyNotFoundException ex)
         {
@@ -273,12 +286,15 @@ public class AssignmentsController : ControllerBase
         {
             var assignment = await _assignmentService.UpdateAsync(
                 id, request.Title, request.Description, request.DueDate,
-                request.Keywords, request.GradingCriteria, _currentUserService.GetCurrentUser());
+                request.Keywords, request.GradingCriteria, _currentUserService.GetCurrentUser(),
+                request.ModuleIdSpecified, request.ModuleId);
 
             return Ok(new AssignmentDetailDto
             {
                 Id = assignment.Id,
                 CourseId = assignment.CourseId,
+                ModuleId = assignment.ModuleId,
+                ModuleName = assignment.ModuleId.HasValue ? assignment.Module?.Name : null,
                 Title = assignment.Title,
                 Description = assignment.Description,
                 DueDate = assignment.DueDate,
@@ -294,6 +310,10 @@ public class AssignmentsController : ControllerBase
                 CreatedAt = assignment.CreatedAt,
                 UpdatedAt = assignment.UpdatedAt,
             });
+        }
+        catch (ApiErrorException ex)
+        {
+            return StatusCode(ex.Status, new { code = ex.Code, message = ex.Message });
         }
         catch (KeyNotFoundException ex)
         {
@@ -343,6 +363,8 @@ public class AssignmentsController : ControllerBase
             {
                 Id = assignment.Id,
                 CourseId = assignment.CourseId,
+                ModuleId = assignment.ModuleId,
+                ModuleName = assignment.ModuleId.HasValue ? assignment.Module?.Name : null,
                 Title = assignment.Title,
                 Description = assignment.Description,
                 DueDate = assignment.DueDate,

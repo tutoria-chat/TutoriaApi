@@ -18,6 +18,7 @@ public class ModuleListDto
     public CourseType? CourseType { get; set; }
     public int FilesCount { get; set; }
     public int TokensCount { get; set; }
+    public int Position { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 }
@@ -43,6 +44,7 @@ public class ModuleDetailDto
     public DateTime? LastPromptImprovedAt { get; set; }
     public int PromptImprovementCount { get; set; }
     public string TutorLanguage { get; set; } = "pt-br";
+    public int Position { get; set; }
     public List<FileListDto> Files { get; set; } = new();
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
@@ -60,8 +62,8 @@ public class ModuleCreateRequest
 
     public string? Description { get; set; }
 
-    [Required(ErrorMessage = "System prompt is required")]
-    public string SystemPrompt { get; set; } = string.Empty;
+    /// <summary>Module instructions. Empty or missing = use the course-wide assistant instructions.</summary>
+    public string? SystemPrompt { get; set; }
 
     [Range(1, 2, ErrorMessage = "Semester must be 1 or 2")]
     public int? Semester { get; set; }
@@ -90,6 +92,7 @@ public class ModuleUpdateRequest
 
     public string? Description { get; set; }
 
+    /// <summary>Null = leave unchanged; "" (or only spaces) = clear: the module follows the course default.</summary>
     public string? SystemPrompt { get; set; }
 
     [Range(1, 2, ErrorMessage = "Semester must be 1 or 2")]

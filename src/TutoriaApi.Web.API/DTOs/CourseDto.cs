@@ -16,6 +16,7 @@ public class CourseDetailDto
     public string? EnemArea { get; set; }
     public int? DurationMonths { get; set; }
     public DateTime? DeactivatedAt { get; set; }
+    public string? AssistantInstructions { get; set; }
     public int ModulesCount { get; set; }
     public int ProfessorsCount { get; set; }
     public int StudentsCount { get; set; }
@@ -100,6 +101,7 @@ public class CourseWithDetailsDto
     public string? EnemArea { get; set; }
     public int? DurationMonths { get; set; }
     public DateTime? DeactivatedAt { get; set; }
+    public string? AssistantInstructions { get; set; }
     public UniversityDto? University { get; set; }
     public List<ModuleDto> Modules { get; set; } = new();
     public List<StudentDto> Students { get; set; } = new();
@@ -118,6 +120,7 @@ public class ModuleDto
     public int? Year { get; set; }
     public int FilesCount { get; set; }
     public int TokensCount { get; set; }
+    public int Position { get; set; }
     public DateTime? UpdatedAt { get; set; }
 }
 

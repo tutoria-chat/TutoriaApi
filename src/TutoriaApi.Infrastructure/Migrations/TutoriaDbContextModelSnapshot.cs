@@ -333,6 +333,10 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<int?>("ModuleId")
+                        .HasColumnType("integer")
+                        .HasColumnName("ModuleId");
+
                     b.Property<string>("OriginalFileName")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -375,6 +379,8 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.HasIndex("CourseId");
 
                     b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("ModuleId");
 
                     b.HasIndex("CourseId", "IsPublished", "IsActive");
 
@@ -858,6 +864,10 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnName("Id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AssistantInstructions")
+                        .HasColumnType("text")
+                        .HasColumnName("AssistantInstructions");
 
                     b.Property<int>("AutoRemovalExtensionDays")
                         .ValueGeneratedOnAdd()
@@ -2994,6 +3004,12 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("OpenAIVectorStoreId");
 
+                    b.Property<int>("Position")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("Position");
+
                     b.Property<int>("PromptImprovementCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -3029,7 +3045,7 @@ namespace TutoriaApi.Infrastructure.Migrations
 
                     b.HasIndex("AIModelId");
 
-                    b.HasIndex("CourseId");
+                    b.HasIndex("CourseId", "Position");
 
                     b.ToTable("Modules", null, t =>
                         {
@@ -5668,9 +5684,16 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("TutoriaApi.Core.Entities.Module", "Module")
+                        .WithMany()
+                        .HasForeignKey("ModuleId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Course");
 
                     b.Navigation("CreatedBy");
+
+                    b.Navigation("Module");
                 });
 
             modelBuilder.Entity("TutoriaApi.Core.Entities.AssignmentContextFile", b =>

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TutoriaApi.Core.Exceptions;
 using TutoriaApi.Core.Interfaces;
 using TutoriaApi.Web.API.DTOs;
 
@@ -16,17 +17,20 @@ public class FilesController : ControllerBase
     private readonly IFileService _fileService;
     private readonly ICurrentUserService _currentUserService;
     private readonly ISqsMessagingService _sqsMessagingService;
+    private readonly ICourseContentService _courseContentService;
     private readonly ILogger<FilesController> _logger;
 
     public FilesController(
         IFileService fileService,
         ICurrentUserService currentUserService,
         ISqsMessagingService sqsMessagingService,
+        ICourseContentService courseContentService,
         ILogger<FilesController> logger)
     {
         _fileService = fileService;
         _currentUserService = currentUserService;
         _sqsMessagingService = sqsMessagingService;
+        _courseContentService = courseContentService;
         _logger = logger;
     }
 
@@ -382,6 +386,69 @@ public class FilesController : ControllerBase
         {
             _logger.LogError(ex, "Error updating file status for file {FileId}", id);
             return StatusCode(500, new { message = "An error occurred while processing your request" });
+        }
+    }
+
+    /// <summary>
+    /// Re-queues this one file: text extraction, or the transcription of a YouTube file. Its status goes back
+    /// to pending. Staff who can work on the file's course only.
+    /// </summary>
+    /// <response code="200">The file, now pending.</response>
+    /// <response code="503"><c>reprocess_unavailable</c>: the job queue refused it; nothing changed.</response>
+    [HttpPost("{id}/reprocess")]
+    public async Task<ActionResult<FileDetailDto>> ReprocessFile(int id)
+    {
+        try
+        {
+            var file = await _courseContentService.ReprocessFileAsync(id, _currentUserService.GetCurrentUser());
+            return Ok(new FileDetailDto
+            {
+                Id = file.Id,
+                Name = file.Name,
+                FileType = file.FileType,
+                FileName = file.FileName,
+                BlobPath = file.BlobPath,
+                BlobUrl = file.BlobUrl,
+                BlobContainer = file.BlobContainer,
+                ContentType = file.ContentType,
+                FileSize = file.FileSize,
+                ModuleId = file.ModuleId,
+                ModuleName = file.Module?.Name,
+                CourseId = file.Module?.CourseId,
+                CourseName = file.Module?.Course?.Name,
+                UniversityId = file.Module?.Course?.UniversityId,
+                UniversityName = file.Module?.Course?.University?.Name,
+                IsActive = file.IsActive,
+                ProcessingStatus = file.ProcessingStatus,
+                OpenAIFileId = file.OpenAIFileId,
+                AnthropicFileId = file.AnthropicFileId,
+                SourceType = file.SourceType,
+                SourceUrl = file.SourceUrl,
+                TranscriptionStatus = file.TranscriptionStatus,
+                TranscriptLanguage = file.TranscriptLanguage,
+                TranscriptWordCount = file.TranscriptWordCount,
+                VideoDurationSeconds = file.VideoDurationSeconds,
+                TranscriptedAt = file.TranscriptedAt,
+                CreatedAt = file.CreatedAt,
+                UpdatedAt = file.UpdatedAt
+            });
+        }
+        catch (ApiErrorException ex)
+        {
+            return StatusCode(ex.Status, new { code = ex.Code, message = ex.Message });
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound(new { code = "file_not_found", message = "Arquivo não encontrado." });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return StatusCode(403, new { code = "forbidden", message = "Você não tem acesso a esta disciplina." });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reprocessing file {FileId}", id);
+            return StatusCode(500, new { code = "server_error", message = "Não foi possível reprocessar o arquivo. Tente de novo." });
         }
     }
 }

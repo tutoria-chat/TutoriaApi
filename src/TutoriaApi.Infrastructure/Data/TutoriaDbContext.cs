@@ -298,6 +298,7 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.StudentsRemovedAt).HasColumnName("StudentsRemovedAt");
             entity.Property(e => e.DeactivatedAt).HasColumnName("DeactivatedAt");
             entity.Property(e => e.DeletedAt).HasColumnName("DeletedAt");
+            entity.Property(e => e.AssistantInstructions).HasColumnName("AssistantInstructions");
             entity.Property(e => e.CreatedAt).HasColumnName("CreatedAt");
             entity.Property(e => e.UpdatedAt).HasColumnName("UpdatedAt");
 
@@ -333,8 +334,12 @@ public class TutoriaDbContext : DbContext
                 .HasColumnName("CourseType")
                 .HasMaxLength(50)
                 .HasConversion<string>(); // Store enum as string (e.g., "MathLogic", "Programming", "TheoryText")
+            entity.Property(e => e.Position).HasColumnName("Position").HasDefaultValue(0);
             entity.Property(e => e.CreatedAt).HasColumnName("CreatedAt");
             entity.Property(e => e.UpdatedAt).HasColumnName("UpdatedAt");
+
+            // The course outline reads modules by course in position order.
+            entity.HasIndex(e => new { e.CourseId, e.Position });
 
             entity.HasOne(e => e.Course)
                 .WithMany(c => c.Modules)
@@ -1102,13 +1107,21 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.CreatedAt).HasColumnName("CreatedAt");
             entity.Property(e => e.UpdatedAt).HasColumnName("UpdatedAt");
 
+            entity.Property(e => e.ModuleId).HasColumnName("ModuleId");
             entity.HasIndex(e => e.CourseId);
             entity.HasIndex(e => new { e.CourseId, e.IsPublished, e.IsActive });
+            entity.HasIndex(e => e.ModuleId);
 
             entity.HasOne(e => e.Course)
                 .WithMany()
                 .HasForeignKey(e => e.CourseId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            // Placement only: the course owns the task, so deleting the module just un-places it.
+            entity.HasOne(e => e.Module)
+                .WithMany()
+                .HasForeignKey(e => e.ModuleId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasOne(e => e.CreatedBy)
                 .WithMany()

@@ -83,8 +83,10 @@ public class StaffWorkspaceRepository : IStaffWorkspaceRepository
                     && (t.ExpiresAt == null || t.ExpiresAt > nowUtc)
                     && _context.Modules.Any(m => m.Id == t.ModuleId && m.CourseId == c.Id)),
                 HasLtiLink = _context.LtiContextMappings.Any(l => l.CourseId == c.Id),
-                HasAssistantInstructions = _context.Modules.Any(m => m.CourseId == c.Id
-                    && m.SystemPrompt != null && m.SystemPrompt.Trim() != ""),
+                // Course-wide default (AssistantInstructionsRule) or a module's own instructions.
+                HasAssistantInstructions = (c.AssistantInstructions != null && c.AssistantInstructions.Trim() != "")
+                    || _context.Modules.Any(m => m.CourseId == c.Id
+                        && m.SystemPrompt != null && m.SystemPrompt.Trim() != ""),
             })
             .ToListAsync();
     }

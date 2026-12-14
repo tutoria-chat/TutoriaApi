@@ -92,8 +92,11 @@ public class ModuleRepository : Repository<Module>, IModuleRepository
         }
 
         var total = await query.CountAsync();
-        var items = await query
-            .OrderBy(m => m.CreatedAt)
+        // One course = its outline order; across courses the historical creation order stays.
+        var ordered = courseId.HasValue
+            ? query.OrderBy(m => m.Position).ThenBy(m => m.Name).ThenBy(m => m.Id)
+            : query.OrderBy(m => m.CreatedAt);
+        var items = await ordered
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync();
@@ -123,5 +126,46 @@ public class ModuleRepository : Repository<Module>, IModuleRepository
             .GroupBy(t => t.ModuleId)
             .Select(g => new { ModuleId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.ModuleId, x => x.Count);
+    }
+
+    public async Task<List<Module>> GetOutlineByCourseIdAsync(int courseId)
+    {
+        return await _dbSet
+            .Where(m => m.CourseId == courseId && m.IsActive)
+            .OrderBy(m => m.Position)
+            .ThenBy(m => m.Name)
+            .ThenBy(m => m.Id)
+            .ToListAsync();
+    }
+
+    public async Task<int?> GetMaxPositionAsync(int courseId)
+    {
+        return await _dbSet
+            .Where(m => m.CourseId == courseId && m.IsActive)
+            .MaxAsync(m => (int?)m.Position);
+    }
+
+    public async Task SetPositionsAsync(IReadOnlyDictionary<int, int> positionsByModuleId)
+    {
+        var ids = positionsByModuleId.Keys.ToList();
+        var modules = await _dbSet.Where(m => ids.Contains(m.Id)).ToListAsync();
+        var now = DateTime.UtcNow;
+        foreach (var module in modules)
+        {
+            var position = positionsByModuleId[module.Id];
+            if (module.Position == position) continue;
+            module.Position = position;
+            module.UpdatedAt = now;
+        }
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task<int> ClearAssignmentPlacementsAsync(int moduleId)
+    {
+        var placed = await _context.Assignments.Where(a => a.ModuleId == moduleId).ToListAsync();
+        foreach (var assignment in placed)
+            assignment.ModuleId = null;
+        await _context.SaveChangesAsync();
+        return placed.Count;
     }
 }

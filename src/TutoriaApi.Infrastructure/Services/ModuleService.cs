@@ -157,6 +157,13 @@ public class ModuleService : IModuleService
             module.Name = $"{moduleWord} {moduleNumber} - {module.Name}";
         }
 
+        // New modules go to the end of the course outline.
+        var maxPosition = await _moduleRepository.GetMaxPositionAsync(module.CourseId);
+        module.Position = (maxPosition ?? -1) + 1;
+
+        // "" = follow the course-wide assistant instructions (the column stays NOT NULL).
+        module.SystemPrompt ??= string.Empty;
+
         var created = await _moduleRepository.AddAsync(module);
 
         // Get course to retrieve university ID for audit log
@@ -211,6 +218,9 @@ public class ModuleService : IModuleService
         if (existing.AIModelId != module.AIModelId)
             changes["AIModelId"] = (existing.AIModelId, module.AIModelId);
 
+        if (existing.CourseType != module.CourseType)
+            changes["CourseType"] = (existing.CourseType?.ToString(), module.CourseType?.ToString());
+
         // Apply updates
         existing.Name = module.Name;
         existing.Code = module.Code;
@@ -221,6 +231,7 @@ public class ModuleService : IModuleService
         existing.CourseId = module.CourseId;
         existing.TutorLanguage = module.TutorLanguage;
         existing.AIModelId = module.AIModelId;
+        existing.CourseType = module.CourseType;
 
         await _moduleRepository.UpdateAsync(existing);
 
@@ -258,6 +269,9 @@ public class ModuleService : IModuleService
         // Soft delete — keeps data intact for future cleanup job
         module.IsActive = false;
         await _moduleRepository.UpdateAsync(module);
+
+        // Soft delete never fires the FK's ON DELETE SET NULL: un-place the course's tasks here.
+        await _moduleRepository.ClearAssignmentPlacementsAsync(module.Id);
 
         // Audit log: Module soft-deleted
         await _auditLogService.LogAsync(
