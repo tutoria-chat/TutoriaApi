@@ -5,8 +5,8 @@ COPY TutoriaApi.sln .
 COPY src/TutoriaApi.Core/TutoriaApi.Core.csproj src/TutoriaApi.Core/
 COPY src/TutoriaApi.Infrastructure/TutoriaApi.Infrastructure.csproj src/TutoriaApi.Infrastructure/
 COPY src/TutoriaApi.Web.API/TutoriaApi.Web.API.csproj src/TutoriaApi.Web.API/
-COPY tests/TutoriaApi.Tests.Unit/TutoriaApi.Tests.Unit.csproj tests/TutoriaApi.Tests.Unit/
-RUN dotnet restore TutoriaApi.sln
+# Restore only what the image runs: test projects (unit, integration) stay out of the build.
+RUN dotnet restore src/TutoriaApi.Web.API/TutoriaApi.Web.API.csproj
 
 COPY . .
 RUN dotnet publish src/TutoriaApi.Web.API/TutoriaApi.Web.API.csproj -c Release -o /app/publish --no-restore
