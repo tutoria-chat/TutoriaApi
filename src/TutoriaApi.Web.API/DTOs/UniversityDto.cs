@@ -35,6 +35,10 @@ public class UniversityDto
     public bool HasExams { get; set; }
     public bool AllowProfessorCourseCreation { get; set; }
     public int DailyChatMessageLimit { get; set; } = 75;
+    /// <summary>"PerStudentUnlimited" (also when there is no contract) or "Licensed".</summary>
+    public string PricingMode { get; set; } = "PerStudentUnlimited";
+    /// <summary>True when the institution has an active contract.</summary>
+    public bool HasContract { get; set; }
     public int? MaxCourses { get; set; }
     public int? MaxModules { get; set; }
     public int? MaxStudents { get; set; }
@@ -114,6 +118,15 @@ public class UniversityCreateRequest
 
     // Plan limits & enterprise config (Super Admin only)
     public bool IsEnterprise { get; set; }
+    public bool HasAssignments { get; set; }
+    public bool HasAIQuizzes { get; set; }
+    /// <summary>Tutor chat contracted; false = grading-only (Moodle correction + integrity).</summary>
+    public bool HasTutorChat { get; set; } = true;
+    /// <summary>Provas module (graded exams in the widget).</summary>
+    public bool HasExams { get; set; }
+    /// <summary>Tutor messages per student per day (1–1000).</summary>
+    [Range(1, 1000, ErrorMessage = "Daily message limit must be between 1 and 1000")]
+    public int DailyChatMessageLimit { get; set; } = 75;
     public int? MaxCourses { get; set; }
     public int? MaxModules { get; set; }
     public int? MaxStudents { get; set; }
@@ -249,6 +262,10 @@ public class UniversityWithCoursesDto
     public bool HasExams { get; set; }
     public bool AllowProfessorCourseCreation { get; set; }
     public int DailyChatMessageLimit { get; set; } = 75;
+    /// <summary>"PerStudentUnlimited" (also when there is no contract) or "Licensed".</summary>
+    public string PricingMode { get; set; } = "PerStudentUnlimited";
+    /// <summary>True when the institution has an active contract.</summary>
+    public bool HasContract { get; set; }
     public string InstitutionType { get; set; } = "university";
     public string GradingMode { get; set; } = "feedback";
     public int? MaxCourses { get; set; }

@@ -160,6 +160,12 @@ public class TutoriaDbContext : DbContext
     public DbSet<GradingJob> GradingJobs { get; set; }
     public DbSet<GradingAnswerFingerprint> GradingAnswerFingerprints { get; set; }
     public DbSet<GradingExtraAllowance> GradingExtraAllowances { get; set; }
+    public DbSet<UniversityContract> UniversityContracts { get; set; }
+    public DbSet<ContractTopUp> ContractTopUps { get; set; }
+    public DbSet<PricingSimulation> PricingSimulations { get; set; }
+    public DbSet<StudentMonthlyChatUsage> StudentMonthlyChatUsages { get; set; }
+    public DbSet<CorrectionLedger> CorrectionLedgers { get; set; }
+    public DbSet<CorrectionAnalysis> CorrectionAnalyses { get; set; }
     public DbSet<Exam> Exams { get; set; }
     public DbSet<ExamQuestion> ExamQuestions { get; set; }
     public DbSet<StudentExamPin> StudentExamPins { get; set; }
@@ -1561,6 +1567,109 @@ public class TutoriaDbContext : DbContext
             entity.HasOne<University>().WithMany().HasForeignKey(e => e.UniversityId).OnDelete(DeleteBehavior.Cascade);
             entity.HasCheckConstraint("CK_GradingExtraAllowances_Positive",
                 "\"ExtraReanalyses\" >= 1 AND \"PriceBRL\" >= 0");
+        });
+
+        // ---- Pricing v3: contracts, top-ups, simulations and usage ledgers. tutoria-api writes the
+        // ledgers (chat month, Provas corrections): deploy this migration before it. ----
+        modelBuilder.Entity<UniversityContract>(entity =>
+        {
+            entity.ToTable("UniversityContracts");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.PricingMode).HasMaxLength(30).IsRequired();
+            entity.Property(e => e.Status).HasMaxLength(20).IsRequired();
+            entity.Property(e => e.MessageCapScope).HasMaxLength(20).IsRequired().HasDefaultValue("student");
+            foreach (var money in new[] { nameof(UniversityContract.PriceChatOnly), nameof(UniversityContract.PriceBoth),
+                         nameof(UniversityContract.PriceGradingOnly), nameof(UniversityContract.MonthlyTotal),
+                         nameof(UniversityContract.ContractTotal), nameof(UniversityContract.SetupFee) })
+                entity.Property(money).HasPrecision(14, 2);
+            entity.Property(e => e.FormulaSnapshot).HasColumnType("jsonb").IsRequired();
+            entity.Property(e => e.ManualFields).HasColumnType("jsonb").IsRequired();
+            entity.Property(e => e.BillingNote).HasMaxLength(2000);
+            entity.Property(e => e.EndReason).HasMaxLength(500);
+            entity.HasIndex(e => e.UniversityId).IsUnique().HasFilter("\"Status\" = 'active'")
+                .HasDatabaseName("UX_UniversityContracts_OneActive");
+            entity.HasOne<University>().WithMany().HasForeignKey(e => e.UniversityId).OnDelete(DeleteBehavior.Cascade);
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_UniversityContracts_Mode", "\"PricingMode\" IN ('PerStudentUnlimited', 'Licensed')");
+                t.HasCheckConstraint("CK_UniversityContracts_CapScope", "\"MessageCapScope\" IN ('student', 'institution')");
+                t.HasCheckConstraint("CK_UniversityContracts_Status", "\"Status\" IN ('active', 'ended')");
+                t.HasCheckConstraint("CK_UniversityContracts_Length", "\"LengthMonths\" IN (6, 12)");
+                t.HasCheckConstraint("CK_UniversityContracts_Students",
+                    "\"ChatOnlyStudents\" >= 0 AND \"BothStudents\" >= 0 AND \"GradingOnlyStudents\" >= 0 " +
+                    "AND \"ChatOnlyStudents\" + \"BothStudents\" + \"GradingOnlyStudents\" > 0");
+                t.HasCheckConstraint("CK_UniversityContracts_MessageLimit",
+                    "\"MessageLimitPerStudent\" IS NULL OR \"MessageLimitPerStudent\" IN (50, 100, 200)");
+                t.HasCheckConstraint("CK_UniversityContracts_Corrections",
+                    "\"CorrectionsPerStudentPerYear\" IS NULL OR \"CorrectionsPerStudentPerYear\" IN (16, 24, 32, 48, 60)");
+            });
+        });
+
+        modelBuilder.Entity<ContractTopUp>(entity =>
+        {
+            entity.ToTable("ContractTopUps");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Kind).HasMaxLength(30).IsRequired();
+            entity.Property(e => e.PriceBRL).HasPrecision(14, 2);
+            entity.Property(e => e.Note).HasMaxLength(500);
+            entity.HasIndex(e => e.ContractId);
+            entity.HasOne(e => e.Contract).WithMany(c => c.TopUps).HasForeignKey(e => e.ContractId).OnDelete(DeleteBehavior.Cascade);
+            entity.ToTable(t => t.HasCheckConstraint("CK_ContractTopUps_Positive", "\"Quantity\" >= 1 AND \"PriceBRL\" >= 0"));
+        });
+
+        modelBuilder.HasSequence<int>("PricingSimulationNumbers").StartsAt(1).IncrementsBy(1);
+        modelBuilder.Entity<PricingSimulation>(entity =>
+        {
+            entity.ToTable("PricingSimulations");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Number).HasDefaultValueSql("nextval('\"PricingSimulationNumbers\"')");
+            entity.HasIndex(e => e.Number).IsUnique();
+            entity.Property(e => e.InstitutionName).HasMaxLength(255).IsRequired();
+            entity.Property(e => e.InputsJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(e => e.ResultsJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(e => e.SelectedScenariosJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(e => e.PricingVersion).HasMaxLength(10).IsRequired();
+            entity.Property(e => e.CreatedByName).HasMaxLength(255);
+            entity.HasIndex(e => e.UniversityId);
+            entity.HasOne<University>().WithMany().HasForeignKey(e => e.UniversityId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<StudentMonthlyChatUsage>(entity =>
+        {
+            entity.ToTable("StudentMonthlyChatUsages");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.UserId, e.Month }).IsUnique();
+            entity.HasIndex(e => new { e.UniversityId, e.Month });
+            entity.HasOne<University>().WithMany().HasForeignKey(e => e.UniversityId).OnDelete(DeleteBehavior.Cascade);
+            entity.ToTable(t => t.HasCheckConstraint("CK_StudentMonthlyChatUsages_Messages", "\"Messages\" >= 0"));
+        });
+
+        modelBuilder.Entity<CorrectionLedger>(entity =>
+        {
+            entity.ToTable("CorrectionLedgers");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Source).HasMaxLength(20).IsRequired();
+            entity.Property(e => e.QuizOrExamKey).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.AttemptKey).HasMaxLength(100).IsRequired();
+            entity.HasIndex(e => new { e.UniversityId, e.Source, e.QuizOrExamKey, e.AttemptKey }).IsUnique();
+            entity.HasIndex(e => new { e.UniversityId, e.ContractId });
+            entity.HasOne<University>().WithMany().HasForeignKey(e => e.UniversityId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<UniversityContract>().WithMany().HasForeignKey(e => e.ContractId).OnDelete(DeleteBehavior.SetNull);
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_CorrectionLedgers_Source", "\"Source\" IN ('moodle', 'dashboard', 'provas')");
+                t.HasCheckConstraint("CK_CorrectionLedgers_Units", "\"UnitsConsumed\" IN (0, 1) AND \"Analyses\" >= 0");
+            });
+        });
+
+        modelBuilder.Entity<CorrectionAnalysis>(entity =>
+        {
+            entity.ToTable("CorrectionAnalyses");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.AnswerKey).HasMaxLength(50).IsRequired();
+            entity.Property(e => e.RequestRef).HasMaxLength(100);
+            entity.HasIndex(e => new { e.LedgerId, e.AnswerKey, e.AnalysedAt });
+            entity.HasOne<CorrectionLedger>().WithMany().HasForeignKey(e => e.LedgerId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // ---- Provas (graded exams). tutoria-api maps these tables for the student side. ----

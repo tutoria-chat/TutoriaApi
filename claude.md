@@ -1031,6 +1031,29 @@ students who sign up and log in themselves:
   A half or invalid configuration leaves RS256 off with an error in the log. Changing the key needs a restart. Before
   switching it on, every service that verifies our tokens with the shared secret must read the JWKS instead.
 
+### Pricing v3 (contracts, Calculadora, usage ledgers)
+- One catalog (`Core/Pricing/PricingCatalog.cs`) and one pure engine (`PricingCalculator`, decimal only). Modes:
+  "PerStudentUnlimited" ("Por aluno, sem limite": R$ 6 chat only / R$ 7 both / R$ 4 grading only, minimums
+  4,80/6,00/3,50) and "Licensed" ("Licenciado": platform ceil(4990 ÷ students) + chat ceil(expected × 0,04) +
+  grading ceil(corrections × 0,80 ÷ 12), EACH block rounded up before adding; limit 50/100/200 → expected 10/30/60;
+  corrections 16/24/32/48/60). Floor = ceil(2495 ÷ students), only the platform block is negotiable. Every owner value
+  is a test in `PricingCalculatorTests` — never change a number without the owner.
+- Internals (blocks, 4.990, expected messages, minimums, break-even, AI costs) are super admin only: `api/pricing/*`
+  and contracts are `SuperAdminOnly`, and simulate/simulation reads redact them unless `includeInternal=true`.
+  University admins only ever get their mode, per-type prices, limits and usage.
+- `UniversityContracts` (tenant-scoped, one `active` per institution by partial unique index, `FormulaSnapshot` jsonb
+  "v3"): the server recomputes every value; a value that differs and isn't in `ManualFields` → 400 `tampered_value`;
+  below the minimum → 400 `below_minimum` unless `confirmBelowMinimum` (audit `PriceBelowMinimumConfirmed`); setup not
+  charged or not R$ 10.000 → 400 `setup_override_required` unless confirmed (audit `SetupOverrideConfirmed`). Contracts
+  never end or renew by themselves (finance ends them: `POST .../end`). `MessageCapScope`: "student" (each student up
+  to the limit + daily limit) or "institution" (pool = limit × chat students per month, NO daily limit); same price.
+  `ContractTopUps` = extra corrections at R$ 0,80, super admin only. No contract = today's behaviour.
+- `PricingSimulations` (Calculadora saves, `Number` from sequence `PricingSimulationNumbers`, results recomputed on save).
+- Ledgers surviving the 90-day chat purge, written in both modes: `StudentMonthlyChatUsages` (user + Brasília month,
+  written by tutoria-api), `CorrectionLedgers` (one per student test: 1 unit at the first analysis, re-grades inside it)
+  and `CorrectionAnalyses` (per answer; a test's analyses = the highest count of any answer: 3 per rolling 24 h, 7 total).
+  Deploy migration `AddPricingContracts` before any Python code that reads or writes them.
+
 ### Unified Users Table Strategy
 **Decision:** Use ONLY the `Users` table for all user types (student, professor, super_admin)
 

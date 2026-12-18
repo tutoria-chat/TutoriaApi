@@ -39,6 +39,7 @@ public class UniversityPersonalizationControllerTests
             _personalizationServiceMock.Object,
             Mock.Of<IMajorService>(),
             Mock.Of<IGradingModeService>(),
+            Mock.Of<IUniversityContractService>(),
             _loggerMock.Object);
 
         SetupControllerContext();

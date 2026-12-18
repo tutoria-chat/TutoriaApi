@@ -22,6 +22,8 @@ namespace TutoriaApi.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence<int>("PricingSimulationNumbers");
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.AIModel", b =>
                 {
                     b.Property<int>("Id")
@@ -853,6 +855,158 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.ToTable("Consents", null, t =>
                         {
                             t.HasCheckConstraint("CK_Consents_ConsentType", "\"ConsentType\" IN ('lgpd_privacy_policy', 'ai_data_processing', 'openai_cross_border_transfer')");
+                        });
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.ContractTopUp", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ContractId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("GrantedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("PriceBRL")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UniversityId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContractId");
+
+                    b.ToTable("ContractTopUps", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ContractTopUps_Positive", "\"Quantity\" >= 1 AND \"PriceBRL\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.CorrectionAnalysis", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AnalysedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AnswerKey")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<long>("LedgerId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RequestRef")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int?>("RequestedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UniversityId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LedgerId", "AnswerKey", "AnalysedAt");
+
+                    b.ToTable("CorrectionAnalyses", (string)null);
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.CorrectionLedger", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Analyses")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AttemptKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int?>("ContractId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("FirstAnalysedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LastAnalysedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastResetAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("LastResetByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("QuizOrExamKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("ResetCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("UnitsConsumed")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UniversityId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContractId");
+
+                    b.HasIndex("UniversityId", "ContractId");
+
+                    b.HasIndex("UniversityId", "Source", "QuizOrExamKey", "AttemptKey")
+                        .IsUnique();
+
+                    b.ToTable("CorrectionLedgers", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CorrectionLedgers_Source", "\"Source\" IN ('moodle', 'dashboard', 'provas')");
+
+                            t.HasCheckConstraint("CK_CorrectionLedgers_Units", "\"UnitsConsumed\" IN (0, 1) AND \"Analyses\" >= 0");
                         });
                 });
 
@@ -3314,6 +3468,67 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.ToTable("Plans", (string)null);
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.PricingSimulation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("InputsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("InstitutionName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int>("Number")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValueSql("nextval('\"PricingSimulationNumbers\"')");
+
+                    b.Property<string>("PricingVersion")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("ResultsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("SelectedScenariosJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int?>("UniversityId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("UniversityId");
+
+                    b.ToTable("PricingSimulations", (string)null);
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.Professor", b =>
                 {
                     b.Property<int>("Id")
@@ -4396,6 +4611,45 @@ namespace TutoriaApi.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.StudentMonthlyChatUsage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("FirstMessageAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LastMessageAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Messages")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date");
+
+                    b.Property<int>("UniversityId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UniversityId", "Month");
+
+                    b.HasIndex("UserId", "Month")
+                        .IsUnique();
+
+                    b.ToTable("StudentMonthlyChatUsages", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_StudentMonthlyChatUsages_Messages", "\"Messages\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.StudentProfile", b =>
                 {
                     b.Property<int>("UserId")
@@ -5136,6 +5390,153 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.ToTable("UniversityApiKeys", (string)null);
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.UniversityContract", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("BelowMinimumConfirmed")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("BillingNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("BothStudents")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("ChargeSetup")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("ChatOnlyStudents")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("ContractTotal")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<int?>("CorrectionsIncluded")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CorrectionsPerStudentPerYear")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("EndedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("EndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FormulaSnapshot")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("GradingOnlyStudents")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LengthMonths")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ManualFields")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("MessageCapScope")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("student");
+
+                    b.Property<int?>("MessageLimitPerStudent")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("MonthlyTotal")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<decimal>("PriceBoth")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<decimal>("PriceChatOnly")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<decimal>("PriceGradingOnly")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<string>("PricingMode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<decimal>("SetupFee")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<bool>("SetupOverrideConfirmed")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("StartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("UniversityId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("UpdatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UniversityId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_UniversityContracts_OneActive")
+                        .HasFilter("\"Status\" = 'active'");
+
+                    b.ToTable("UniversityContracts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_UniversityContracts_CapScope", "\"MessageCapScope\" IN ('student', 'institution')");
+
+                            t.HasCheckConstraint("CK_UniversityContracts_Corrections", "\"CorrectionsPerStudentPerYear\" IS NULL OR \"CorrectionsPerStudentPerYear\" IN (16, 24, 32, 48, 60)");
+
+                            t.HasCheckConstraint("CK_UniversityContracts_Length", "\"LengthMonths\" IN (6, 12)");
+
+                            t.HasCheckConstraint("CK_UniversityContracts_MessageLimit", "\"MessageLimitPerStudent\" IS NULL OR \"MessageLimitPerStudent\" IN (50, 100, 200)");
+
+                            t.HasCheckConstraint("CK_UniversityContracts_Mode", "\"PricingMode\" IN ('PerStudentUnlimited', 'Licensed')");
+
+                            t.HasCheckConstraint("CK_UniversityContracts_Status", "\"Status\" IN ('active', 'ended')");
+
+                            t.HasCheckConstraint("CK_UniversityContracts_Students", "\"ChatOnlyStudents\" >= 0 AND \"BothStudents\" >= 0 AND \"GradingOnlyStudents\" >= 0 AND \"ChatOnlyStudents\" + \"BothStudents\" + \"GradingOnlyStudents\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.UniversityCourseTypeModel", b =>
                 {
                     b.Property<int>("Id")
@@ -5758,6 +6159,40 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.ContractTopUp", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.UniversityContract", "Contract")
+                        .WithMany("TopUps")
+                        .HasForeignKey("ContractId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Contract");
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.CorrectionAnalysis", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.CorrectionLedger", null)
+                        .WithMany()
+                        .HasForeignKey("LedgerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.CorrectionLedger", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.UniversityContract", null)
+                        .WithMany()
+                        .HasForeignKey("ContractId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("TutoriaApi.Core.Entities.University", null)
+                        .WithMany()
+                        .HasForeignKey("UniversityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.Course", b =>
                 {
                     b.HasOne("TutoriaApi.Core.Entities.University", "University")
@@ -6181,6 +6616,14 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Navigation("Module");
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.PricingSimulation", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.University", null)
+                        .WithMany()
+                        .HasForeignKey("UniversityId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.Professor", b =>
                 {
                     b.HasOne("TutoriaApi.Core.Entities.University", "University")
@@ -6373,6 +6816,15 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Navigation("UploadedBy");
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.StudentMonthlyChatUsage", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.University", null)
+                        .WithMany()
+                        .HasForeignKey("UniversityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.StudentProfile", b =>
                 {
                     b.HasOne("TutoriaApi.Core.Entities.Course", null)
@@ -6446,6 +6898,15 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("University");
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.UniversityContract", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.University", null)
+                        .WithMany()
+                        .HasForeignKey("UniversityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TutoriaApi.Core.Entities.UniversityCourseTypeModel", b =>
@@ -6617,6 +7078,11 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.Navigation("Personalization");
 
                     b.Navigation("Professors");
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.UniversityContract", b =>
+                {
+                    b.Navigation("TopUps");
                 });
 #pragma warning restore 612, 618
         }

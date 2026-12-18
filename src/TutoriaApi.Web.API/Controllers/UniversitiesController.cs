@@ -17,6 +17,7 @@ public class UniversitiesController : ControllerBase
     private readonly IUniversityPersonalizationService _personalizationService;
     private readonly IMajorService _majorService;
     private readonly IGradingModeService _gradingModeService;
+    private readonly IUniversityContractService _contractService;
     private readonly ILogger<UniversitiesController> _logger;
 
     public UniversitiesController(
@@ -26,6 +27,7 @@ public class UniversitiesController : ControllerBase
         IUniversityPersonalizationService personalizationService,
         IMajorService majorService,
         IGradingModeService gradingModeService,
+        IUniversityContractService contractService,
         ILogger<UniversitiesController> logger)
     {
         _universityService = universityService;
@@ -34,6 +36,7 @@ public class UniversitiesController : ControllerBase
         _personalizationService = personalizationService;
         _majorService = majorService;
         _gradingModeService = gradingModeService;
+        _contractService = contractService;
         _logger = logger;
     }
 
@@ -64,9 +67,12 @@ public class UniversitiesController : ControllerBase
             // Load personalization separately (GetByIdAsync doesn't eager-load it)
             var personalization = await _personalizationService.GetByUniversityIdAsync(university.Id);
 
+            var own = MapToDto(university, personalization);
+            await WithPricingModesAsync(new List<UniversityDto> { own }, currentUser);
+
             return Ok(new PaginatedResponse<UniversityDto>
             {
-                Items = new List<UniversityDto> { MapToDto(university, personalization) },
+                Items = new List<UniversityDto> { own },
                 Total = 1, Page = 1, Size = size, Pages = 1
             });
         }
@@ -75,6 +81,7 @@ public class UniversitiesController : ControllerBase
 
         // Personalization is already included via SearchAsync's Include(u => u.Personalization)
         var dtos = items.Select(u => MapToDto(u)).ToList();
+        await WithPricingModesAsync(dtos, currentUser);
 
         return Ok(new PaginatedResponse<UniversityDto>
         {
@@ -171,6 +178,20 @@ public class UniversitiesController : ControllerBase
             }).ToList()
         };
 
+        try
+        {
+            var modes = await _contractService.GetModesAsync(new[] { dto.Id }, currentUser);
+            if (modes.TryGetValue(dto.Id, out var mode))
+            {
+                dto.PricingMode = mode.Mode;
+                dto.HasContract = mode.HasContract;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not read the pricing mode of university {Id}", id);
+        }
+
         return Ok(dto);
     }
 
@@ -204,6 +225,11 @@ public class UniversitiesController : ControllerBase
                 Website = request.Website,
                 SubscriptionTier = request.SubscriptionTier,
                 IsEnterprise = request.IsEnterprise,
+                HasAssignments = request.HasAssignments,
+                HasAIQuizzes = request.HasAIQuizzes,
+                HasTutorChat = request.HasTutorChat,
+                HasExams = request.HasExams,
+                DailyChatMessageLimit = request.DailyChatMessageLimit,
                 MaxCourses = request.MaxCourses,
                 MaxModules = request.MaxModules,
                 MaxStudents = request.MaxStudents,
@@ -238,10 +264,16 @@ public class UniversitiesController : ControllerBase
 
         try
         {
+            // Fields left out of the request keep their current value (a PUT must never switch a
+            // module off or reset a limit just because the field was not sent).
+            var existing = await _universityService.GetByIdAsync(id);
+            if (existing == null)
+                return NotFound(new { message = "University not found" });
+
             var updated = await _universityService.UpdateAsync(id, new University
             {
-                Name = request.Name!,
-                Code = request.Code!,
+                Name = string.IsNullOrWhiteSpace(request.Name) ? existing.Name : request.Name,
+                Code = string.IsNullOrWhiteSpace(request.Code) ? existing.Code : request.Code,
                 Description = request.Description,
                 Address = request.Address,
                 PostalCode = request.PostalCode,
@@ -257,13 +289,13 @@ public class UniversitiesController : ControllerBase
                 ContactPhone = request.ContactPhone,
                 ContactPerson = request.ContactPerson,
                 Website = request.Website,
-                SubscriptionTier = request.SubscriptionTier ?? 3,
-                IsEnterprise = request.IsEnterprise ?? false,
-                HasAssignments = request.HasAssignments ?? false,
-                HasAIQuizzes = request.HasAIQuizzes ?? false,
-                HasTutorChat = request.HasTutorChat ?? true,
-                HasExams = request.HasExams ?? false,
-                DailyChatMessageLimit = request.DailyChatMessageLimit ?? 75,
+                SubscriptionTier = request.SubscriptionTier ?? existing.SubscriptionTier,
+                IsEnterprise = request.IsEnterprise ?? existing.IsEnterprise,
+                HasAssignments = request.HasAssignments ?? existing.HasAssignments,
+                HasAIQuizzes = request.HasAIQuizzes ?? existing.HasAIQuizzes,
+                HasTutorChat = request.HasTutorChat ?? existing.HasTutorChat,
+                HasExams = request.HasExams ?? existing.HasExams,
+                DailyChatMessageLimit = request.DailyChatMessageLimit ?? existing.DailyChatMessageLimit,
                 MaxCourses = request.MaxCourses,
                 MaxModules = request.MaxModules,
                 MaxStudents = request.MaxStudents,
@@ -521,6 +553,27 @@ public class UniversitiesController : ControllerBase
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
+
+    /// <summary>Adds each institution's pricing mode (from its active contract; no contract = per student).</summary>
+    private async Task WithPricingModesAsync(List<UniversityDto> dtos, User currentUser)
+    {
+        if (dtos.Count == 0) return;
+        try
+        {
+            var modes = await _contractService.GetModesAsync(dtos.Select(d => d.Id).ToList(), currentUser);
+            foreach (var dto in dtos)
+            {
+                if (!modes.TryGetValue(dto.Id, out var mode)) continue;
+                dto.PricingMode = mode.Mode;
+                dto.HasContract = mode.HasContract;
+            }
+        }
+        catch (Exception ex)
+        {
+            // A label must never break the list: fall back to the default mode.
+            _logger.LogWarning(ex, "Could not read pricing modes for the university list");
+        }
+    }
 
     /// <summary>
     /// Maps a University entity to a UniversityDto.
