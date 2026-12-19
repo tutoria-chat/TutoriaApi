@@ -1061,6 +1061,16 @@ students who sign up and log in themselves:
   written by tutoria-api), `CorrectionLedgers` (one per student test: 1 unit at the first analysis, re-grades inside it)
   and `CorrectionAnalyses` (per answer; a test's analyses = the highest count of any answer: 3 per rolling 24 h, 7 total).
   Deploy migration `AddPricingContracts` before any Python code that reads or writes them.
+- Usage (phase 5, `UsageService`, rules in `Core/Pricing/UsageRules.cs`): `GET api/universities/{id}/usage` (policy
+  `BillingAccess` = super admin or subscription:manage; another institution's staff → 403 from the tenant scope): mode,
+  prices, limits, corrections total/used/left + projected run-out (left ÷ average daily units of the last 30 days, or
+  since the contract started; `runsOutAfterEnd`), this month's chat (students using vs contracted, at the limit, pool),
+  and banner `alerts`. Counts only — never the formula or percentages. Hangfire `usage-alerts` (daily 12:00 UTC):
+  corrections 70% / 90% / none left once per contract (a top-up below a threshold re-arms it), more students than
+  contracted once a month (never a block), institution pool 70/90/100% once per month; `usage-monthly-report` (1st):
+  last month's report. Licensed only. Recipients: active staff of the institution with subscription:manage (their
+  language) + `Usage:TutoriaAlertEmail` (default servico@tutoria40.com.br; counts only, no student names). Dedupe table
+  `UsageAlertNotifications` (unique ContractId + Key).
 
 ### Unified Users Table Strategy
 **Decision:** Use ONLY the `Users` table for all user types (student, professor, super_admin)

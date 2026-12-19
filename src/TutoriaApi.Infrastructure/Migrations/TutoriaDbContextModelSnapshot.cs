@@ -5646,6 +5646,41 @@ namespace TutoriaApi.Infrastructure.Migrations
                     b.ToTable("UniversityPersonalizations", (string)null);
                 });
 
+            modelBuilder.Entity("TutoriaApi.Core.Entities.UsageAlertNotification", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("ContractId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<int>("RecipientsCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UniversityId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UniversityId");
+
+                    b.HasIndex("ContractId", "Key")
+                        .IsUnique();
+
+                    b.ToTable("UsageAlertNotifications", (string)null);
+                });
+
             modelBuilder.Entity("TutoriaApi.Core.Entities.User", b =>
                 {
                     b.Property<int>("UserId")
@@ -6943,6 +6978,21 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("University");
+                });
+
+            modelBuilder.Entity("TutoriaApi.Core.Entities.UsageAlertNotification", b =>
+                {
+                    b.HasOne("TutoriaApi.Core.Entities.UniversityContract", null)
+                        .WithMany()
+                        .HasForeignKey("ContractId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TutoriaApi.Core.Entities.University", null)
+                        .WithMany()
+                        .HasForeignKey("UniversityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TutoriaApi.Core.Entities.User", b =>

@@ -11,7 +11,7 @@ namespace TutoriaApi.Infrastructure.Services;
 /// Replaces AWS SES with Resend (resend.com) - simple, affordable, and reliable.
 /// Free tier: 100 emails/day, 3,000/month
 /// </summary>
-public class ResendEmailService : IEmailService
+public partial class ResendEmailService : IEmailService
 {
     private readonly IResend? _resendClient;
     private readonly IConfiguration _configuration;

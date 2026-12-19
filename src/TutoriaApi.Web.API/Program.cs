@@ -205,6 +205,12 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAssertion(context =>
             isSuperAdmin(context) || hasPermission(context, "staff:create")));
 
+    // BillingAccess: contract usage (pricing v3) — super admins or subscription:manage; the institution itself is
+    // checked by the tenant scope in UsageService.
+    options.AddPolicy("BillingAccess", policy =>
+        policy.RequireAssertion(context =>
+            isSuperAdmin(context) || hasPermission(context, "subscription:manage")));
+
     // AnalyticsAccess: requires analytics:read permission
     options.AddPolicy("AnalyticsAccess", policy =>
         policy.RequireAssertion(context =>
@@ -461,6 +467,16 @@ if (hangfireEnabled)
         "course-lifecycle",
         service => service.RunDailyAsync(),
         Cron.Daily(12)); // 12:00 UTC = 09:00 America/Sao_Paulo: unused-course alerts, 7-day warnings, auto-removal
+
+    RecurringJob.AddOrUpdate<IUsageService>(
+        "usage-alerts",
+        service => service.RunDailyAlertsAsync(),
+        Cron.Daily(12)); // 12:00 UTC = 09:00 Brasília: corrections 70/90/0, students over contract, institution pool
+
+    RecurringJob.AddOrUpdate<IUsageService>(
+        "usage-monthly-report",
+        service => service.RunMonthlyReportAsync(),
+        "0 12 1 * *"); // 1st of the month, 09:00 Brasília: last month's tutor usage report (Licensed)
 
     RecurringJob.AddOrUpdate<IStudyPlanEmailService>(
         "study-plan-emails",

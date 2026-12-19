@@ -162,4 +162,11 @@ public interface IEmailService
     /// ECA Digital). <paramref name="consentLink"/> opens the API's consent page.
     /// </summary>
     Task SendGuardianConsentEmailAsync(string toEmail, string guardianName, string studentName, string consentLink);
+
+    /// <summary>
+    /// Pricing v3 usage alert or monthly report (corrections running low / out, more students than contracted,
+    /// institution pool, monthly summary). Counts only, never the formula or percentages; Tutoria's copy
+    /// (<c>ForTutoria</c>) never carries student names.
+    /// </summary>
+    Task SendUsageAlertEmailAsync(string toEmail, string toName, Pricing.UsageEmail email, string languageCode = "pt-br");
 }

@@ -166,6 +166,7 @@ public class TutoriaDbContext : DbContext
     public DbSet<StudentMonthlyChatUsage> StudentMonthlyChatUsages { get; set; }
     public DbSet<CorrectionLedger> CorrectionLedgers { get; set; }
     public DbSet<CorrectionAnalysis> CorrectionAnalyses { get; set; }
+    public DbSet<UsageAlertNotification> UsageAlertNotifications { get; set; }
     public DbSet<Exam> Exams { get; set; }
     public DbSet<ExamQuestion> ExamQuestions { get; set; }
     public DbSet<StudentExamPin> StudentExamPins { get; set; }
@@ -1672,6 +1673,16 @@ public class TutoriaDbContext : DbContext
             entity.HasIndex(e => new { e.LedgerId, e.AnswerKey, e.AnalysedAt });
             entity.HasIndex(e => e.RequestRef);
             entity.HasOne<CorrectionLedger>().WithMany().HasForeignKey(e => e.LedgerId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UsageAlertNotification>(entity =>
+        {
+            entity.ToTable("UsageAlertNotifications");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Key).HasMaxLength(60).IsRequired();
+            entity.HasIndex(e => new { e.ContractId, e.Key }).IsUnique();
+            entity.HasOne<University>().WithMany().HasForeignKey(e => e.UniversityId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<UniversityContract>().WithMany().HasForeignKey(e => e.ContractId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // ---- Provas (graded exams). tutoria-api maps these tables for the student side. ----
