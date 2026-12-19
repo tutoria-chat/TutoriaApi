@@ -1,7 +1,13 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace TutoriaApi.Core.Entities;
 
 public class GradingJob : BaseEntity
 {
+    /// <summary>What this request did with the corrections (pricing v3), for the response only; not stored.</summary>
+    [NotMapped]
+    public Interfaces.CorrectionRunSummary? Corrections { get; set; }
+
     public int CourseId { get; set; }
 
     /// <summary>Staff user who created the job. Null for jobs started via the

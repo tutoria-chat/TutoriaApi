@@ -17,6 +17,8 @@ public class GradingJobDto
     public string? CreatedByName { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
+    /// <summary>Only on create: what the upload did with the corrections (tests analysed, skipped, balance left).</summary>
+    public object? Corrections { get; set; }
 }
 
 public class CreateGradingJobRequest

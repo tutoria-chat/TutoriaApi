@@ -861,15 +861,23 @@ students who sign up and log in themselves:
   tutoria-api) and `SuggestionDecision`; `api/exams/{id}/assistant-report` (agreement/bias monitoring);
   `ExamGradeAppeals` (students contest released corrections in the widget; `api/exams/{id}/appeals`, respond).
 
-### AI grading re-analysis limits + grading-only module
-- `GradingLimitService` fingerprints every answer of an external grading payload (SHA-256 of attempt id, slot,
-  answer text → `GradingAnswerFingerprints`, unique per course+quiz). A job that re-sends any known answer is a
-  re-analysis (`GradingJob.CountsTowardLimit`); first analyses and new-answers-only jobs are free.
-- Per quiz: `University.GradingDailyReanalysisLimit` (rolling 24 h, default 3) and `GradingTotalReanalysisLimit`
-  (default 10) + paid `GradingExtraAllowances` for that quiz. Never unlimited (min 1, DB check). Over a limit →
-  `GradingLimitExceededException` → HTTP 429 `{message, code: "reanalysis_limit"}` (PT-BR message shown in Moodle).
-- Staff only: `api/universities/{id}/grading-limits` (GET overview, PUT limits, POST/DELETE extras, audit-logged).
-  Plugin reads `GET api/external/grading/{universityId}/{courseId}/usage?quizcmid=`.
+### AI grading corrections (pricing v3, replaced the per-quiz re-analysis limits 2026-12-18) + grading-only module
+- 1 correction = one student's whole test. `CorrectionService` (rules in `Core/Pricing/CorrectionRules.cs`, pure) checks
+  every grading payload (Moodle `api/external/grading`, dashboard `api/grading-jobs`) BEFORE the job exists: tests by
+  Moodle attempt id (file without attempt ids: the student in that course+quiz), keys "course:{id}/quiz:{cmid}" +
+  "attempt:{id}". A test's analyses = the highest count of any one answer since the last reset; answers never analysed
+  (batches, "only new", per-question view) add no attempt. Limits per test: "PerStudentUnlimited" 6/day 15 total,
+  Licensed and no contract 3/day 7 total. Only the first 10 open answers per test (later ones get
+  `skip_reason: "question_limit"`; the worker writes "Não analisada"). Licensed balance = CorrectionsIncluded + top-ups −
+  units (1 at a test's first analysis); new tests beyond it are left out in payload order. Tests at a limit or without
+  balance are removed from the stored payload and listed in the 202 (`corrections`); nothing to run → 429
+  `correction_attempt_limit` | `correction_allowance_exhausted` with `details.skipped`. Analyses are recorded under
+  RequestRef "job:{id}"; tutoria-worker deletes them (and gives a first unit back) when the job or a student's test fails.
+- Super admin: `api/universities/{id}/corrections` (overview), `/tests?source=&quizKey=`, `POST /reset` (reason ≥ 5,
+  audit `ResetCorrectionAttempts`; a reset never refunds the unit). Plugin: `GET api/external/grading/{u}/{c}/corrections
+  ?quizcmid=`; the old `/usage` route maps the new numbers for plugins < 1.12. Provas "Corrigir prova" writes the same
+  ledgers from tutoria-api (source provas, 3 requests per test). The old `GradingAnswerFingerprints`,
+  `GradingExtraAllowances` and `University.Grading*ReanalysisLimit` stay as history only (no code reads them).
 - `University.HasTutorChat` (default true): false = grading-only customer; tutoria-api refuses the widget
   (`tutor_not_contracted`). Deploy this migration before tutoria-api.
 

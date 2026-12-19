@@ -59,11 +59,17 @@ public static class PricingCatalog
     public const decimal PerStudentGradingOnlyMinimum = 3.50m;
     public const decimal PerStudentBothMinimum = 6.00m;
 
-    // ---- Correction attempts (both modes) ----
-    /// <summary>Analyses of one student's test in a rolling 24 hours.</summary>
-    public const int CorrectionAnalysesPerDay = 3;
-    /// <summary>Analyses of one student's test in total (the first one included).</summary>
-    public const int CorrectionAnalysesTotal = 7;
+    // ---- Correction attempts per student test (owner 12-18) ----
+    /// <summary>Licensed (and no contract): analyses of one student's test in a rolling 24 hours.</summary>
+    public const int CorrectionAnalysesPerDayLicensed = 3;
+    /// <summary>Licensed (and no contract): analyses of one student's test in total (the first one included).</summary>
+    public const int CorrectionAnalysesTotalLicensed = 7;
+    /// <summary>"Por aluno, sem limite" pays more per student, so it gets more: 6 in 24 hours.</summary>
+    public const int CorrectionAnalysesPerDayPerStudent = 6;
+    /// <summary>"Por aluno, sem limite": 15 in total.</summary>
+    public const int CorrectionAnalysesTotalPerStudent = 15;
+    /// <summary>Provas: "Corrigir prova" requests per student exam.</summary>
+    public const int ExamCorrectionRequestsPerTest = 3;
     /// <summary>Open-ended questions analysed per test: a system limitation, the first 10 found.</summary>
     public const int MaxOpenQuestionsPerTest = 10;
 

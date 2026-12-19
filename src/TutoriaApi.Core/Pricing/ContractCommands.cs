@@ -68,8 +68,8 @@ public sealed record PricingCatalogView(
     IReadOnlyList<int> LengthOptions,
     TypePrices PerStudentPrices,
     TypePrices PerStudentMinimums,
-    int CorrectionAnalysesPerDay,
-    int CorrectionAnalysesTotal,
+    CorrectionLimits LicensedCorrectionLimits,
+    CorrectionLimits PerStudentCorrectionLimits,
     int MaxOpenQuestionsPerTest,
     IReadOnlyList<SliderStepView> SliderSteps)
 {
@@ -88,8 +88,8 @@ public sealed record PricingCatalogView(
         new TypePrices(PricingCatalog.PerStudentChatOnly, PricingCatalog.PerStudentBoth, PricingCatalog.PerStudentGradingOnly),
         new TypePrices(PricingCatalog.PerStudentChatOnlyMinimum, PricingCatalog.PerStudentBothMinimum,
             PricingCatalog.PerStudentGradingOnlyMinimum),
-        PricingCatalog.CorrectionAnalysesPerDay,
-        PricingCatalog.CorrectionAnalysesTotal,
+        CorrectionRules.LicensedLimits,
+        CorrectionRules.PerStudentLimits,
         PricingCatalog.MaxOpenQuestionsPerTest,
         new[] { new SliderStepView(100, 1000, 50), new SliderStepView(1000, 10000, 250), new SliderStepView(10000, 50000, 1000) });
 }

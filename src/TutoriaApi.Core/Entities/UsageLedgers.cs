@@ -40,8 +40,11 @@ public class CorrectionLedger : ITenantScoped
     public string Source { get; set; } = CorrectionSources.Moodle;
     /// <summary>The quiz or exam: "course:{id}/quiz:{cmid}" (Moodle/dashboard) or "exam:{id}" (Provas).</summary>
     public string QuizOrExamKey { get; set; } = string.Empty;
-    /// <summary>The student's test: Moodle attempt id or Provas attempt id.</summary>
+    /// <summary>The student's test: "attempt:{Moodle attempt id}", "student:{id}" (dashboard file without attempt
+    /// ids) or "attempt:{Provas attempt id}".</summary>
     public string AttemptKey { get; set; } = string.Empty;
+    /// <summary>Student name as the grading request gave it, to find the test in the dashboard (staff only).</summary>
+    public string? StudentLabel { get; set; }
     /// <summary>Analyses of the test: the highest number of times any one of its answers was analysed since the last reset.</summary>
     public int Analyses { get; set; }
     /// <summary>0 or 1: the unit taken from the balance at the first analysis (never more for the same test).</summary>

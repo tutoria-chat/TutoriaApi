@@ -938,6 +938,8 @@ namespace TutoriaApi.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("RequestRef");
+
                     b.HasIndex("LedgerId", "AnswerKey", "AnalysedAt");
 
                     b.ToTable("CorrectionAnalyses", (string)null);
@@ -986,6 +988,10 @@ namespace TutoriaApi.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<string>("StudentLabel")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<int>("UnitsConsumed")
                         .HasColumnType("integer");

@@ -1651,6 +1651,7 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.Source).HasMaxLength(20).IsRequired();
             entity.Property(e => e.QuizOrExamKey).HasMaxLength(100).IsRequired();
             entity.Property(e => e.AttemptKey).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.StudentLabel).HasMaxLength(200);
             entity.HasIndex(e => new { e.UniversityId, e.Source, e.QuizOrExamKey, e.AttemptKey }).IsUnique();
             entity.HasIndex(e => new { e.UniversityId, e.ContractId });
             entity.HasOne<University>().WithMany().HasForeignKey(e => e.UniversityId).OnDelete(DeleteBehavior.Cascade);
@@ -1669,6 +1670,7 @@ public class TutoriaDbContext : DbContext
             entity.Property(e => e.AnswerKey).HasMaxLength(50).IsRequired();
             entity.Property(e => e.RequestRef).HasMaxLength(100);
             entity.HasIndex(e => new { e.LedgerId, e.AnswerKey, e.AnalysedAt });
+            entity.HasIndex(e => e.RequestRef);
             entity.HasOne<CorrectionLedger>().WithMany().HasForeignKey(e => e.LedgerId).OnDelete(DeleteBehavior.Cascade);
         });
 

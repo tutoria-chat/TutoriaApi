@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TutoriaApi.Core.Exceptions;
 using TutoriaApi.Core.Interfaces;
 using TutoriaApi.Web.API.DTOs;
 
@@ -73,7 +74,14 @@ public class GradingJobsController : ControllerBase
                 currentUser,
                 request.GradingCriteria);
 
-            return StatusCode(StatusCodes.Status202Accepted, MapToDto(job));
+            var dto = MapToDto(job);
+            dto.Corrections = ExternalGradingController.CorrectionsView(job.Corrections);
+            return StatusCode(StatusCodes.Status202Accepted, dto);
+        }
+        catch (ApiErrorException ex)
+        {
+            // 429 correction_attempt_limit | correction_allowance_exhausted, with the tests that were skipped.
+            return StatusCode(ex.Status, new { message = ex.Message, code = ex.Code, details = (ex as PricingRuleException)?.Details });
         }
         catch (KeyNotFoundException ex)
         {

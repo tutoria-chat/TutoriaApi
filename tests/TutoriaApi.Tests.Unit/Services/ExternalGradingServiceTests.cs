@@ -2,7 +2,9 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Moq;
 using TutoriaApi.Core.Entities;
+using TutoriaApi.Core.Exceptions;
 using TutoriaApi.Core.Interfaces;
+using TutoriaApi.Core.Pricing;
 using TutoriaApi.Infrastructure.Services;
 using Xunit;
 
@@ -149,5 +151,52 @@ public class ExternalGradingServiceTests
     {
         var job = new GradingJob { Id = 1, CourseId = 5, Status = "processing", ResultS3Key = null };
         Assert.Null(await _service.GetResultBytesAsync(job));
+    }
+
+    // ---- corrections (pricing v3) ----
+
+    private GradingJobService WithCorrections(Mock<ICorrectionService> corrections) => new(
+        _jobRepo.Object, _courseRepo.Object, _universityRepo.Object, _blob.Object, _sqs.Object,
+        new Mock<ILogger<GradingJobService>>().Object, corrections.Object);
+
+    [Fact]
+    public async Task CreateExternalJobAsync_Corrections_StoresTheCheckedPayloadAndRecordsUnderTheJob()
+    {
+        _courseRepo.Setup(r => r.GetByExternalCourseIdAsync(999, 1)).ReturnsAsync(CourseWithAssignments(true));
+        ArrangeJobPlumbing();
+        byte[]? stored = null;
+        _blob.Setup(b => b.UploadFileAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Callback<Stream, string, string>((st, _, _) => { using var m = new MemoryStream(); st.CopyTo(m); stored = m.ToArray(); })
+            .ReturnsAsync("key");
+        var checkedPayload = Encoding.UTF8.GetBytes("[]");
+        var summary = new CorrectionRunSummary(1, 1, 0, 0, Array.Empty<SkippedTestView>(), 9);
+        var prepared = new CorrectionRunPreparation(1, CorrectionSources.Moodle, null,
+            new CorrectionPlan(Array.Empty<PlannedTest>(), Array.Empty<SkippedTest>()), checkedPayload, summary,
+            new Dictionary<(string, string), CorrectionLedger>(), new Dictionary<(string, string), IReadOnlyDictionary<string, int>>());
+        var corrections = new Mock<ICorrectionService>();
+        corrections.Setup(c => c.PrepareAsync(1, 5, CorrectionSources.Moodle, It.IsAny<byte[]>())).ReturnsAsync(prepared);
+
+        var job = await WithCorrections(corrections).CreateExternalJobAsync(1, 999, Body(), null, null);
+
+        Assert.Equal(checkedPayload, stored);
+        Assert.Same(summary, job.Corrections);
+        corrections.Verify(c => c.RecordAsync(prepared, "job:42", null), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateExternalJobAsync_CorrectionsRefused_CreatesNoJob()
+    {
+        _courseRepo.Setup(r => r.GetByExternalCourseIdAsync(999, 1)).ReturnsAsync(CourseWithAssignments(true));
+        ArrangeJobPlumbing();
+        var corrections = new Mock<ICorrectionService>();
+        corrections.Setup(c => c.PrepareAsync(1, 5, CorrectionSources.Moodle, It.IsAny<byte[]>()))
+            .ThrowsAsync(new PricingRuleException(429, CorrectionSkipReasons.AttemptLimit, "limite"));
+
+        var ex = await Assert.ThrowsAsync<PricingRuleException>(
+            () => WithCorrections(corrections).CreateExternalJobAsync(1, 999, Body(), null, null));
+
+        Assert.Equal(429, ex.Status);
+        _jobRepo.Verify(r => r.AddAsync(It.IsAny<GradingJob>()), Times.Never);
+        _sqs.Verify(s => s.SendGradingJobAsync(It.IsAny<int>(), It.IsAny<int>()), Times.Never);
     }
 }

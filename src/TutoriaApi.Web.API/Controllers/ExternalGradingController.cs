@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using TutoriaApi.Core.Exceptions;
 using TutoriaApi.Core.Interfaces;
 using TutoriaApi.Web.API.Auth;
 
@@ -17,7 +18,7 @@ public class ExternalGradingController : ControllerBase
     private readonly IGradingJobService _gradingService;
     private readonly IGradingModeService _gradingModeService;
     private readonly ILogger<ExternalGradingController> _logger;
-    private readonly IGradingLimitService? _limits;
+    private readonly ICorrectionService? _corrections;
 
     private const long MaxBodyBytes = 10 * 1024 * 1024; // 10 MB
 
@@ -25,17 +26,17 @@ public class ExternalGradingController : ControllerBase
         IGradingJobService gradingService,
         IGradingModeService gradingModeService,
         ILogger<ExternalGradingController> logger,
-        IGradingLimitService? limits = null)
+        ICorrectionService? corrections = null)
     {
         _gradingService = gradingService;
         _gradingModeService = gradingModeService;
         _logger = logger;
-        _limits = limits;
+        _corrections = corrections;
     }
 
     /// <summary>
-    /// Re-analysis usage of one quiz, so the plugin can warn before a repeat:
-    /// re-analyses in the last 24 hours and in total, the limits, and the last run.
+    /// Legacy usage shape for plugin versions before 1.12 (per quiz). Mapped from the per-test rule:
+    /// the busiest test of the quiz and its mode's limits.
     /// </summary>
     [HttpGet("{universityId:int}/{externalCourseId:int}/usage")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -43,22 +44,22 @@ public class ExternalGradingController : ControllerBase
     {
         if (quizcmid <= 0)
             return BadRequest(new { message = "quizcmid is required" });
-        if (_limits == null)
+        if (_corrections == null)
             return StatusCode(503, new { message = "Grading limits are not available" });
         try
         {
-            var u = await _limits.GetQuizUsageAsync(universityId, externalCourseId, quizcmid);
+            var u = await _corrections.GetExternalQuizUsageAsync(universityId, externalCourseId, quizcmid);
             return Ok(new
             {
-                runs = u.Runs,
-                reanalysesToday = u.ReanalysesToday,
-                reanalysesTotal = u.ReanalysesTotal,
-                dailyLimit = u.DailyLimit,
-                totalLimit = u.TotalLimit,
-                extraGranted = u.ExtraGranted,
-                analysedAnswers = u.AnalysedAnswers,
-                lastRunAt = u.LastRunAt,
-                nextDailySlotAt = u.NextDailySlotAt,
+                runs = u.Tests.Count,
+                reanalysesToday = u.Tests.Select(t => t.AnalysesToday).DefaultIfEmpty(0).Max(),
+                reanalysesTotal = u.Tests.Select(t => t.AnalysesTotal).DefaultIfEmpty(0).Max(),
+                dailyLimit = u.Limits.PerDay,
+                totalLimit = u.Limits.Total,
+                extraGranted = 0,
+                analysedAnswers = u.Tests.Count,
+                lastRunAt = u.Tests.Max(t => t.LastAnalysedAt),
+                nextDailySlotAt = u.Tests.Max(t => t.AvailableAt),
             });
         }
         catch (KeyNotFoundException ex)
@@ -69,6 +70,47 @@ public class ExternalGradingController : ControllerBase
         {
             _logger.LogError(ex, "External grading usage failed (university {U}, externalCourse {C})", universityId, externalCourseId);
             return StatusCode(500, new { message = "An error occurred while reading the grading usage" });
+        }
+    }
+
+    /// <summary>
+    /// Corrections of one quiz (plugin 1.12+): the mode's per-test limits, the Licensed balance (null when there
+    /// is none) and each student test's analyses today and in total, with when it frees up.
+    /// </summary>
+    [HttpGet("{universityId:int}/{externalCourseId:int}/corrections")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult> GetCorrections(int universityId, int externalCourseId, [FromQuery] int quizcmid)
+    {
+        if (quizcmid <= 0)
+            return BadRequest(new { message = "quizcmid is required" });
+        if (_corrections == null)
+            return StatusCode(503, new { message = "Corrections are not available" });
+        try
+        {
+            var u = await _corrections.GetExternalQuizUsageAsync(universityId, externalCourseId, quizcmid);
+            return Ok(new
+            {
+                limits = new { perDay = u.Limits.PerDay, total = u.Limits.Total },
+                maxOpenQuestions = Core.Pricing.PricingCatalog.MaxOpenQuestionsPerTest,
+                balance = u.Balance == null ? null : new { included = u.Balance.Included + u.Balance.TopUps, used = u.Balance.Used, left = u.Balance.Left },
+                tests = u.Tests.Select(t => new
+                {
+                    attempt = t.AttemptKey.StartsWith("attempt:") ? t.AttemptKey[8..] : t.AttemptKey,
+                    analysesToday = t.AnalysesToday,
+                    analysesTotal = t.AnalysesTotal,
+                    availableAt = t.AvailableAt,
+                    atLimit = t.AnalysesTotal >= u.Limits.Total || t.AnalysesToday >= u.Limits.PerDay,
+                }),
+            });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "External corrections usage failed (university {U}, externalCourse {C})", universityId, externalCourseId);
+            return StatusCode(500, new { message = "An error occurred while reading the corrections" });
         }
     }
 
@@ -147,6 +189,7 @@ public class ExternalGradingController : ControllerBase
                 status = job.Status,
                 gradingMode = job.GradingMode,
                 message = "Grading started. Poll the GET endpoint with this jobId until the CSV is ready.",
+                corrections = CorrectionsView(job.Corrections),
             });
         }
         catch (KeyNotFoundException ex)
@@ -157,9 +200,10 @@ public class ExternalGradingController : ControllerBase
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
         }
-        catch (GradingLimitExceededException ex)
+        catch (ApiErrorException ex)
         {
-            return StatusCode(StatusCodes.Status429TooManyRequests, new { message = ex.Message, code = "reanalysis_limit" });
+            // 429 correction_attempt_limit | correction_allowance_exhausted, with the tests that were skipped.
+            return StatusCode(ex.Status, new { message = ex.Message, code = ex.Code, details = (ex as PricingRuleException)?.Details });
         }
         catch (InvalidOperationException ex)
         {
@@ -215,4 +259,23 @@ public class ExternalGradingController : ControllerBase
             return StatusCode(500, new { message = "An error occurred while fetching the grading result" });
         }
     }
+
+    /// <summary>What the plugin shows after starting: tests analysed, skipped (with why and until when), answers
+    /// over the 10-question limit and the balance left (null without a balance).</summary>
+    internal static object? CorrectionsView(CorrectionRunSummary? s) => s == null ? null : new
+    {
+        testsAnalysed = s.TestsAnalysed,
+        newCorrections = s.NewCorrections,
+        regrades = s.Regrades,
+        answersOverQuestionLimit = s.AnswersOverQuestionLimit,
+        maxOpenQuestions = Core.Pricing.PricingCatalog.MaxOpenQuestionsPerTest,
+        balanceLeft = s.BalanceLeft,
+        skipped = s.Skipped.Select(k => new
+        {
+            attempt = k.AttemptKey.StartsWith("attempt:") ? k.AttemptKey[8..] : k.AttemptKey,
+            student = k.Student,
+            reason = k.Reason,
+            availableAt = k.AvailableAt,
+        }),
+    };
 }

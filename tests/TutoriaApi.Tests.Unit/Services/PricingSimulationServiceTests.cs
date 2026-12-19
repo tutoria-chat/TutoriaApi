@@ -54,8 +54,8 @@ public class PricingSimulationServiceTests
         Assert.Equal(new[] { 50, 100, 200 }, c.MessageOptions.Select(o => o.Limit));
         Assert.Equal(new[] { 16, 24, 32, 48, 60 }, c.CorrectionOptions.Select(o => o.PerYear));
         Assert.Equal(1.60m, c.CorrectionOptions.Single(o => o.PerYear == 24).Block);
-        Assert.Equal(3, c.CorrectionAnalysesPerDay);
-        Assert.Equal(7, c.CorrectionAnalysesTotal);
+        Assert.Equal(new CorrectionLimits(3, 7), c.LicensedCorrectionLimits);
+        Assert.Equal(new CorrectionLimits(6, 15), c.PerStudentCorrectionLimits);
         Assert.Equal(10, c.MaxOpenQuestionsPerTest);
     }
 

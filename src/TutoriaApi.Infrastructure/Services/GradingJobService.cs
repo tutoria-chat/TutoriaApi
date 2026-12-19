@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using TutoriaApi.Core.Constants;
 using TutoriaApi.Core.Entities;
 using TutoriaApi.Core.Interfaces;
+using TutoriaApi.Core.Pricing;
 using TutoriaApi.Core.Utilities;
 
 namespace TutoriaApi.Infrastructure.Services;
@@ -14,7 +15,7 @@ public class GradingJobService : IGradingJobService
     private readonly IBlobStorageService _blobStorageService;
     private readonly ISqsMessagingService _sqsMessagingService;
     private readonly ILogger<GradingJobService> _logger;
-    private readonly IGradingLimitService? _limits;
+    private readonly ICorrectionService? _corrections;
 
     private const long MaxFileSizeBytes = 10 * 1024 * 1024; // 10 MB
 
@@ -25,9 +26,9 @@ public class GradingJobService : IGradingJobService
         IBlobStorageService blobStorageService,
         ISqsMessagingService sqsMessagingService,
         ILogger<GradingJobService> logger,
-        IGradingLimitService? limits = null)
+        ICorrectionService? corrections = null)
     {
-        _limits = limits;
+        _corrections = corrections;
         _gradingJobRepository = gradingJobRepository;
         _courseRepository = courseRepository;
         _universityRepository = universityRepository;
@@ -58,6 +59,15 @@ public class GradingJobService : IGradingJobService
 
         if (jsonStream.Length > MaxFileSizeBytes)
             throw new InvalidOperationException("File exceeds the 10 MB limit");
+
+        // Corrections (pricing v3): per-test attempt limits and the Licensed balance; may refuse (429).
+        CorrectionRunPreparation? prepared = null;
+        if (_corrections != null)
+        {
+            prepared = await _corrections.PrepareAsync(university.Id, courseId, CorrectionSources.Dashboard,
+                await ReadAllAsync(jsonStream));
+            jsonStream = new MemoryStream(prepared.Payload);
+        }
 
         // Create job record first so we have the ID for the S3 path
         var job = new GradingJob
@@ -91,6 +101,7 @@ public class GradingJobService : IGradingJobService
         }
 
         created.InputS3Key = s3Key;
+        await RecordCorrectionsAsync(created, prepared, currentUser.UserId);
         await _gradingJobRepository.UpdateAsync(created);
 
         // Enqueue SQS message (non-blocking: worker processes asynchronously)
@@ -203,16 +214,13 @@ public class GradingJobService : IGradingJobService
         if (jsonStream.Length > MaxFileSizeBytes)
             throw new InvalidOperationException("Submissions JSON exceeds the 10 MB limit");
 
-        // Re-analysis limits: re-sending answers already analysed for this quiz counts
-        // against the institution's daily/total limits (throws GradingLimitExceededException).
-        GradingRunCheck? check = null;
-        if (_limits != null)
+        // Corrections (pricing v3): per-test attempt limits and the Licensed balance; may refuse (429).
+        CorrectionRunPreparation? prepared = null;
+        if (_corrections != null)
         {
-            var start = jsonStream.Position;
-            using var copy = new MemoryStream();
-            await jsonStream.CopyToAsync(copy);
-            jsonStream.Position = start;
-            check = await _limits.CheckAsync(university, course.Id, externalCourseId, copy.ToArray());
+            prepared = await _corrections.PrepareAsync(university.Id, course.Id, CorrectionSources.Moodle,
+                await ReadAllAsync(jsonStream));
+            jsonStream = new MemoryStream(prepared.Payload);
         }
 
         var job = new GradingJob
@@ -228,10 +236,7 @@ public class GradingJobService : IGradingJobService
             // Score mode only for a corporate institution calling with its own key —
             // never via the legacy shared key (see GradingModes.Effective).
             GradingMode = GradingModes.Effective(university, institutionKey),
-            ExternalQuizId = check?.ExternalQuizId,
-            CountsTowardLimit = check?.IsReanalysis ?? false,
-            NewAnswers = check?.NewAnswers ?? 0,
-            RepeatedAnswers = check?.RepeatedAnswers ?? 0,
+            ExternalQuizId = QuizIdOf(prepared),
         };
 
         var created = await _gradingJobRepository.AddAsync(job);
@@ -251,9 +256,8 @@ public class GradingJobService : IGradingJobService
         }
 
         created.InputS3Key = s3Key;
+        await RecordCorrectionsAsync(created, prepared, null);
         await _gradingJobRepository.UpdateAsync(created);
-        if (_limits != null && check != null)
-            await _limits.RecordAsync(course.Id, check);
 
         var sent = await _sqsMessagingService.SendGradingJobAsync(created.Id, course.Id);
         if (!sent)
@@ -264,6 +268,40 @@ public class GradingJobService : IGradingJobService
             created.Id, course.Id, externalCourseId, universityId, created.GradingMode);
 
         return created;
+    }
+
+    private static async Task<byte[]> ReadAllAsync(Stream stream)
+    {
+        using var copy = new MemoryStream();
+        await stream.CopyToAsync(copy);
+        return copy.ToArray();
+    }
+
+    private static int? QuizIdOf(CorrectionRunPreparation? prepared)
+    {
+        var key = prepared?.Plan.Accepted.Select(a => a.Test.QuizKey)
+            .Concat(prepared.Plan.Skipped.Select(s => s.Test.QuizKey)).FirstOrDefault();
+        var (_, quiz) = key == null ? (null, null) : CorrectionService.SplitKey(key);
+        return int.TryParse(quiz, out var id) ? id : null;
+    }
+
+    /// <summary>Writes the job's analyses to the ledgers. A failure here never stops the job (it is logged).</summary>
+    private async Task RecordCorrectionsAsync(GradingJob job, CorrectionRunPreparation? prepared, int? userId)
+    {
+        if (_corrections == null || prepared == null)
+            return;
+        job.Corrections = prepared.Summary;
+        job.CountsTowardLimit = prepared.Summary.Regrades > 0;
+        job.NewAnswers = prepared.Plan.Accepted.Where(a => !a.IsRegrade).Sum(a => a.ToAnalyse.Count);
+        job.RepeatedAnswers = prepared.Plan.Accepted.Where(a => a.IsRegrade).Sum(a => a.ToAnalyse.Count);
+        try
+        {
+            await _corrections.RecordAsync(prepared, $"job:{job.Id}", userId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Recording corrections failed for grading job {JobId}", job.Id);
+        }
     }
 
     public async Task<GradingJob?> GetExternalJobAsync(int universityId, int externalCourseId, int jobId)
